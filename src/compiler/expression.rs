@@ -353,15 +353,9 @@ impl Accessor {
         .collect::<Vec<&str>>()
         .join("")
         .into(),
-      Accessor::ArrayIndex(exp) => format!(
-        "[{}]",
-        exp.compile(
-          ExpressionCompilationPosition::InnerExpression,
-          names,
-          target
-        )
-      )
-      .into(),
+      Accessor::ArrayIndex(exp) => {
+        format!("[{}]", exp.compile_value(names, target)).into()
+      }
     }
   }
 }
@@ -2233,11 +2227,7 @@ impl TypedExp {
         inner.compile_host_place(layout, names, target) + &accessor + element
       }
       ExpKind::Application(f, mut args) => {
-        let index = args.remove(0).compile(
-          ExpressionCompilationPosition::InnerExpression,
-          names,
-          target,
-        );
+        let index = args.remove(0).compile_value(names, target);
         let element = element(&f);
         format!(
           "{}[{index}]{element}",
@@ -2605,11 +2595,7 @@ impl TypedExp {
             names,
             target,
           );
-          let index_str = args.remove(0).compile(
-            ExpressionCompilationPosition::InnerExpression,
-            names,
-            target,
-          );
+          let index_str = args.remove(0).compile_value(names, target);
           format!("{f_str}[{index_str}]")
         }
         // A matrix indexed by column (emitted for enum payloads holding
@@ -2621,11 +2607,7 @@ impl TypedExp {
             names,
             target,
           );
-          let index_str = args.remove(0).compile(
-            ExpressionCompilationPosition::InnerExpression,
-            names,
-            target,
-          );
+          let index_str = args.remove(0).compile_value(names, target);
           if target == CompilerTarget::C {
             format!(
               "index_{}({f_str}, {index_str})",
@@ -2669,7 +2651,7 @@ impl TypedExp {
             unreachable!()
           };
           let subexp_str = compile_subexp(*subexp, names);
-          let index_str = index.compile(InnerExpression, names, target);
+          let index_str = index.compile_value(names, target);
           wrap(format!(
             "index_{subexp_type_name}({subexp_str}, {index_str})"
           ))
@@ -3083,16 +3065,9 @@ impl TypedExp {
         let variable_type =
           increment_variable_type.monomorphized_name(names, target);
         let initial_value = increment_variable_initial_value_expression
-          .compile(
-            ExpressionCompilationPosition::InnerExpression,
-            names,
-            target,
-          );
-        let condition = continue_condition_expression.compile(
-          ExpressionCompilationPosition::InnerExpression,
-          names,
-          target,
-        );
+          .compile_value(names, target);
+        let condition =
+          continue_condition_expression.compile_value(names, target);
         let update = update_expression.unwrap().compile(
           ExpressionCompilationPosition::InnerLine,
           names,
@@ -3142,16 +3117,9 @@ impl TypedExp {
           ),
           CompilerTarget::VM => panic!(),
         },
-        increment_variable_initial_value_expression.compile(
-          ExpressionCompilationPosition::InnerExpression,
-          names,
-          target
-        ),
-        continue_condition_expression.compile(
-          ExpressionCompilationPosition::InnerExpression,
-          names,
-          target
-        ),
+        increment_variable_initial_value_expression
+          .compile_value(names, target),
+        continue_condition_expression.compile_value(names, target),
         if let Some(update_expression) = update_expression {
           update_expression.compile(
             ExpressionCompilationPosition::InnerExpression,
@@ -3172,11 +3140,7 @@ impl TypedExp {
         body_expression,
       } => format!(
         "\nwhile ({}) {{{}\n}}",
-        condition_expression.compile(
-          ExpressionCompilationPosition::InnerExpression,
-          names,
-          target
-        ),
+        condition_expression.compile_value(names, target),
         indent(body_expression.compile(
           ExpressionCompilationPosition::InnerLine,
           names,

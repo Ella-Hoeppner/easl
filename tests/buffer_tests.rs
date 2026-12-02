@@ -233,6 +233,7 @@ buffer_test!(storage_element_ref_gpu);
 buffer_test!(generic_struct_arrays_gpu);
 buffer_test!(data_packing_gpu);
 buffer_test!(ref_read_to_owned_arg_gpu);
+buffer_test!(ref_index_gpu);
 buffer_test!(render_target_persistence);
 buffer_test!(render_settings_blend);
 buffer_test!(enum_equality_gpu);

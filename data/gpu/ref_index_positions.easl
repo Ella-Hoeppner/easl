@@ -1,0 +1,116 @@
+; A scalar read through a `@ref` parameter where WGSL reads a value: as an
+; index (into arrays held every way, vectors, matrices, nested indexing,
+; assignment targets), a `for` loop's start and condition (with an update in
+; the header or in a `continuing` block), and a `while` condition.
+(struct Cursor
+  position: u32
+  offsets: vec2u)
+
+@storage-write
+(var storage-values: [8: f32])
+
+(defn append-value [value: u32
+                    @var @ref items: [4: u32]
+                    @var @ref item-count: u32]
+  (= (items item-count) value)
+  (+= item-count 1u))
+
+(defn index-owned-array [@ref index: u32 values: [4: f32]]: f32
+  (values index))
+
+(defn index-local-array [@ref index: u32]: f32
+  (let [values [1. 2. 3. 4.]]
+    (values index)))
+
+(defn index-storage-array [@ref index: u32]: f32
+  (storage-values index))
+
+(defn write-storage-array [@ref index: u32 value: f32]
+  (= (storage-values index) value))
+
+(defn index-vector [@ref index: u32 vector: vec4f]: f32
+  (vector index))
+
+(defn index-matrix [@ref column: u32 @ref row: u32 matrix: mat4x4f]: f32
+  ((matrix column) row))
+
+(defn index-nested [@ref outer: u32
+                    @ref inner: u32
+                    @ref grid: [2: [2: f32]]]: f32
+  ((grid outer) inner))
+
+(defn index-through-index [@ref index: u32
+                           @ref lookup: [4: u32]
+                           values: [4: f32]]: f32
+  (values (lookup index)))
+
+(defn index-with-field-and-swizzle [@ref cursor: Cursor values: [4: f32]]: f32
+  (+ (values cursor.position) (values cursor.offsets.y)))
+
+(defn index-in-arithmetic [@ref index: u32 values: [4: f32]]: f32
+  (values (- index 1u)))
+
+(defn sum-from [@ref start: u32 values: [4: f32]]: f32
+  (let [@var total 0.]
+    (for [slot: u32 start (< slot 4u) (+= slot 1u)]
+      (+= total (values slot)))
+    total))
+
+(defn count-while-flag [@ref keep-going: bool]: u32
+  (let [@var count 0u]
+    (for [slot: u32 0u keep-going (+= slot 1u)]
+      (+= count 1u)
+      (when (> slot 2u) (break)))
+    count))
+
+(defn count-from-with-statement-update [@ref start: u32]: u32
+  (let [@var count 0u]
+    (for [slot: u32
+          start
+          (< slot 4u)
+          (let [next (+ slot 1u)]
+            (= slot next))]
+      (+= count 1u))
+    count))
+
+(defn count-while [@ref keep-going: bool]: u32
+  (let [@var count 0u]
+    (while keep-going
+      (+= count 1u)
+      (break))
+    count))
+
+(defn store-at [@ref index: u32 @var @ref values: [4: f32] value: f32]
+  (= (values index) value)
+  (+= (values index) value))
+
+@compute
+(defn go []
+  (let [@var items: [4: u32] (zeroed-array)
+        @var item-count 0u
+        @var index 1u
+        @var row 2u
+        @var keep-going true
+        @var values [1. 2. 3. 4.]
+        @var grid [[1. 2.] [3. 4.]]
+        @var lookup [3u 2u 1u 0u]
+        @var cursor (Cursor 1u (vec2u 0u 2u))]
+    (append-value 5u items item-count)
+    (append-value 10u items item-count)
+    (write-storage-array index 1.)
+    (store-at index values 2.)
+    (= (storage-values 0u)
+       (+ (index-owned-array index values)
+          (index-local-array index)
+          (index-storage-array index)
+          (index-vector index (vec4f 1. 2. 3. 4.))
+          (index-matrix index row (mat4x4f (vec4f 1.) (vec4f 2.) (vec4f 3.) (vec4f 4.)))
+          (index-nested index index grid)
+          (index-through-index index lookup values)
+          (index-with-field-and-swizzle cursor values)
+          (index-in-arithmetic index values)
+          (sum-from index values)
+          (f32 (count-while keep-going))
+          (f32 (count-while-flag keep-going))
+          (f32 (count-from-with-statement-update index))
+          (f32 (items item-count))))))
