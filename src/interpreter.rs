@@ -10418,8 +10418,9 @@ fn vm_host_call<IO: IOManager>(
 /// VM-runtime counterpart of `refresh_window_info_bindings`: window-info
 /// bindings are fixed-size GPU-bound globals, so their authoritative values
 /// live in VM stack slots. Writes the fresh words into the slots, marks the
-/// binding's env mirror stale, and marks it CPU-written so the next
-/// dispatch uploads it.
+/// binding's env mirror stale, marks it CPU-written so the next dispatch
+/// uploads it, and marks it dirty when it's thread-shared (audio code reads
+/// it), so the frame's end publishes it.
 fn refresh_vm_window_info<IO: IOManager>(
   program: &mut crate::vm::bytecode::BytecodeProgram,
   env: &mut EvaluationEnvironment<IO>,
@@ -10440,6 +10441,14 @@ fn refresh_vm_window_info<IO: IOManager>(
       && let Some(flag) = slots_dirty.get_mut(index)
     {
       *flag = true;
+    }
+    if let Some(index) = program
+      .code
+      .shared_vars
+      .iter()
+      .position(|info| *info.name == *name)
+    {
+      program.shared_dirty[index] = true;
     }
     env.mark_cpu_written(&[name]);
   }

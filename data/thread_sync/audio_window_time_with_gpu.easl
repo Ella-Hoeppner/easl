@@ -1,0 +1,15 @@
+; A window query that audio code and a shader both read: each frame's
+; refresh reaches the GPU (an upload) and the audio thread (a publish, on
+; both runtimes). (The harness's window time is the frame index.)
+(var seen: f32)
+
+(defn level []: f32
+  (* 0.01 (window-time)))
+
+@cpu
+(defn main []
+  (start-audio (fn [] (level)))
+  (spawn-window
+    (fn []
+      (dispatch-compute-shader (fn [] (= seen (level))) (vec3u 1u))
+      (print seen))))

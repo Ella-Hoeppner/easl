@@ -1,0 +1,18 @@
+main-publish: window_time_info
+start-audio: level
+spawn-window
+frame 0
+main-publish: window_time_info
+audio-batch 0 x2
+audio-adopt: window_time_info
+samples: 0 0
+frame 1
+main-publish: window_time_info
+audio-batch 1 x2
+audio-adopt: window_time_info
+samples: 0.01 0.01
+frame 2
+main-publish: window_time_info
+audio-batch 2 x2
+audio-adopt: window_time_info
+samples: 0.02 0.02

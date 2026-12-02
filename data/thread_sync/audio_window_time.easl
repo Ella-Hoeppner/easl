@@ -1,0 +1,11 @@
+; Window queries in audio code read main's per-frame snapshot, adopted at
+; each audio batch like any shared variable, even when no main-thread code
+; reads them: main writes every window-info variable at the start of each
+; frame. (The harness's window time is the frame index.)
+(defn level []: f32
+  (* 0.01 (window-time)))
+
+@cpu
+(defn main []
+  (start-audio level)
+  (spawn-window (fn [] ())))

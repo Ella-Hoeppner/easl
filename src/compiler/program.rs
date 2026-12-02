@@ -9068,7 +9068,17 @@ impl Program {
       }
       globals
     };
-    let main_globals = globals_reachable_from(|e| matches!(e, EntryPoint::Cpu));
+    let mut main_globals =
+      globals_reachable_from(|e| matches!(e, EntryPoint::Cpu));
+    // The main thread writes every window-info variable at the start of
+    // each frame, so audio code reading one shares it with main whether or
+    // not main's own code reads it.
+    main_globals.extend(
+      self
+        .window_info_bindings
+        .iter()
+        .map(|(_, name)| name.clone()),
+    );
     let audio_globals =
       globals_reachable_from(|e| matches!(e, EntryPoint::Audio));
     let external_globals: HashSet<Arc<str>> = self

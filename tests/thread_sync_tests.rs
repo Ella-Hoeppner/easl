@@ -450,6 +450,12 @@ impl IOManager for ThreadSyncIO {
     self.frame_index as u32
   }
 
+  /// One second per frame, so a trace shows which frame's time a reader
+  /// saw.
+  fn window_time(&self) -> f32 {
+    self.frame_index as f32
+  }
+
   fn run_spawn_window_driver<D: FrameDriver<IO = Self>>(
     driver: &mut D,
   ) -> Result<bool, EvalError> {
@@ -1200,6 +1206,28 @@ fn audio_input_missing_channel() {
 /// With nothing listening, the input has no channels and its downmix is
 /// silence.
 thread_sync_test!(audio_input_not_listening, [Frame, AudioBatch(2)]);
+thread_sync_test!(
+  audio_window_time,
+  [
+    Frame,
+    AudioBatch(2),
+    Frame,
+    AudioBatch(2),
+    Frame,
+    AudioBatch(2)
+  ]
+);
+thread_sync_test!(
+  audio_window_time_with_gpu,
+  [
+    Frame,
+    AudioBatch(2),
+    Frame,
+    AudioBatch(2),
+    Frame,
+    AudioBatch(2)
+  ]
+);
 thread_sync_test!(
   gpu_write_cpu_read_audio_read,
   [
