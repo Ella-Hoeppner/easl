@@ -1203,8 +1203,8 @@ fn audio_input_missing_channel() {
     &[0.5, -0.25, 0.75, 0.25],
   );
 }
-/// With nothing listening, the input has no channels and its downmix is
-/// silence.
+// With nothing listening, the input has no channels and its downmix is
+// silence.
 thread_sync_test!(audio_input_not_listening, [Frame, AudioBatch(2)]);
 thread_sync_test!(
   audio_window_time,

@@ -509,36 +509,49 @@ mod harness {
   /// the one built with the compiler (`COMPILER_RUNTIME_FILES`).
   fn build_runtime(scratch: &Path) -> PathBuf {
     let web_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
-    let target_dir = scratch.join("runtime-target");
     let runtime_dir = scratch.join("runtime");
-    for (profile, features, out_name) in [
+    let builds = [
       ("release", "", "easl_web"),
       ("release-compiler", "compiler", "easl_web_compiler"),
-    ] {
-      // The runtime is its own build, configured by
-      // `web/.cargo/config.toml`; none of the environment cargo gives this
-      // test applies to it.
-      let mut cargo = Command::new(env::var("CARGO").unwrap_or("cargo".into()));
-      cargo
-        .current_dir(&web_dir)
-        .args(["build", "--profile", profile, "--features", features])
-        .args(["--target", "wasm32-unknown-unknown", "--target-dir"])
-        .arg(&target_dir);
-      for (name, _) in env::vars_os() {
-        let name = name.to_string_lossy();
-        if name.starts_with("CARGO_") && name != "CARGO_HOME" {
-          cargo.env_remove(&*name);
+    ];
+    // Each build's own target directory, so the two run at once (cargo
+    // locks a target directory for a whole build).
+    let target_dir =
+      |profile: &str| scratch.join(format!("runtime-target-{profile}"));
+    let children: Vec<_> = builds
+      .iter()
+      .map(|(profile, features, _)| {
+        // The runtime is its own build, configured by
+        // `web/.cargo/config.toml`; none of the environment cargo gives
+        // this test applies to it.
+        let mut cargo =
+          Command::new(env::var("CARGO").unwrap_or("cargo".into()));
+        cargo
+          .current_dir(&web_dir)
+          .args(["build", "--profile", profile, "--features", features])
+          .args(["--target", "wasm32-unknown-unknown", "--target-dir"])
+          .arg(target_dir(profile));
+        for (name, _) in env::vars_os() {
+          let name = name.to_string_lossy();
+          if name.starts_with("CARGO_") && name != "CARGO_HOME" {
+            cargo.env_remove(&*name);
+          }
         }
-      }
-      let status = cargo.status().expect("failed to run cargo");
+        cargo.spawn().expect("failed to run cargo")
+      })
+      .collect();
+    for mut child in children {
+      let status = child.wait().expect("failed to run cargo");
       assert!(
         status.success(),
         "building the web runtime failed; it needs the wasm32 target \
          (`rustup target add wasm32-unknown-unknown`)"
       );
+    }
+    for (profile, _, out_name) in builds {
       Bindgen::new()
         .input_path(
-          target_dir
+          target_dir(profile)
             .join(format!("wasm32-unknown-unknown/{profile}/easl_web.wasm")),
         )
         .out_name(out_name)

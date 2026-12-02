@@ -91,3 +91,13 @@ harness = false
 [[test]]
 name = "web_tests"
 harness = false
+
+# Tests build without debug info. On macOS, a debug build keeps every
+# build's object files in target/debug/deps (incremental compilation names
+# them anew each time, so they pile up), and creating a GPU device lists
+# that whole directory: with a few hundred thousand files, each GPU test
+# process paid ~25s for it. Without debug info nothing is left behind;
+# panics still report their location. For line numbers in a backtrace, run
+# with `CARGO_PROFILE_TEST_DEBUG=line-tables-only`.
+[profile.test]
+debug = false

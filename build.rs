@@ -80,32 +80,45 @@ mod web {
 
   /// Builds the runtimes from the `web/` crate into `out_dir`.
   fn build_runtime(web_dir: &Path, out_dir: &Path) {
-    let target_dir = out_dir.join("web-target");
-    for (profile, features, out_name) in [
+    let builds = [
       ("release", "", "easl_web"),
       ("release-compiler", "compiler", "easl_web_compiler"),
-    ] {
-      // The runtime is its own build, configured by
-      // `web/.cargo/config.toml` (target and linker flags) — none of this
-      // build's settings apply. Cargo describes this build script's target
-      // in environment variables (`CARGO_CFG_UNIX`, `TARGET`, ...), which
-      // the nested build would otherwise pass on to its own build scripts.
-      let mut cargo = Command::new(env::var("CARGO").unwrap());
-      cargo
-        .current_dir(web_dir)
-        .args(["build", "--profile", profile, "--features", features])
-        .args(["--target", "wasm32-unknown-unknown", "--target-dir"])
-        .arg(&target_dir);
-      for (name, _) in env::vars_os() {
-        let name = name.to_string_lossy();
-        if (name.starts_with("CARGO_") && name != "CARGO_HOME")
-          || BUILD_SCRIPT_VARS.contains(&&*name)
-        {
-          cargo.env_remove(&*name);
+    ];
+    // Each build's own target directory, so the two run at once (cargo
+    // locks a target directory for a whole build).
+    let target_dir =
+      |profile: &str| out_dir.join(format!("web-target-{profile}"));
+    let children: Vec<_> = builds
+      .iter()
+      .map(|(profile, features, _)| {
+        // The runtime is its own build, configured by
+        // `web/.cargo/config.toml` (target and linker flags) — none of
+        // this build's settings apply. Cargo describes this build script's
+        // target in environment variables (`CARGO_CFG_UNIX`, `TARGET`,
+        // ...), which the nested build would otherwise pass on to its own
+        // build scripts.
+        let mut cargo = Command::new(env::var("CARGO").unwrap());
+        cargo
+          .current_dir(web_dir)
+          .args(["build", "--profile", profile, "--features", features])
+          .args(["--target", "wasm32-unknown-unknown", "--target-dir"])
+          .arg(target_dir(profile));
+        for (name, _) in env::vars_os() {
+          let name = name.to_string_lossy();
+          if (name.starts_with("CARGO_") && name != "CARGO_HOME")
+            || BUILD_SCRIPT_VARS.contains(&&*name)
+          {
+            cargo.env_remove(&*name);
+          }
         }
-      }
-      let status = cargo
-        .status()
+        cargo
+          .spawn()
+          .expect("failed to run cargo to build the easl web runtime")
+      })
+      .collect();
+    for mut child in children {
+      let status = child
+        .wait()
         .expect("failed to run cargo to build the easl web runtime");
       if !status.success() {
         panic!(
@@ -114,10 +127,11 @@ mod web {
            (`rustup target add wasm32-unknown-unknown`)."
         );
       }
-
+    }
+    for (profile, _, out_name) in builds {
       Bindgen::new()
         .input_path(
-          target_dir
+          target_dir(profile)
             .join(format!("wasm32-unknown-unknown/{profile}/easl_web.wasm")),
         )
         .out_name(out_name)

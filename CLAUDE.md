@@ -15,6 +15,8 @@ cargo run                                           # compilation benchmark (all
 
 > **IMPORTANT**: Always pass `--features window`. Without it the interpreter, GPU execution, and `IOManager` code are compiled out and most suites silently skip or misbehave.
 
+Tests build without debug info (`[profile.test] debug = false`; for line numbers in a backtrace, run with `CARGO_PROFILE_TEST_DEBUG=line-tables-only`). On macOS, creating a GPU device lists every file in the test binary's directory (`target/debug/deps`), and debug builds leave each build's object files there; at ~900k files every GPU test process paid ~25s. If GPU suites (buffer, sync, thread-sync, conformance, window-region) slow down again, count the files in `target/debug/deps` (dev-profile builds, `cargo build`, still leave them) and `cargo clean`.
+
 Run `cargo fmt` before handing changes back (it reformats `tests/format_tests.rs` — revert that file). Don't commit unless asked.
 
 ## Project Structure
