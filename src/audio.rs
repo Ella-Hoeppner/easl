@@ -14,7 +14,7 @@
 //!   directly. Faster but requires `clang` on the host.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -24,6 +24,7 @@ use cpal::{
 
 use crate::interpreter::AudioStreamSettings;
 use crate::midi_out::MidiMessage;
+use crate::resample::Resampler;
 use crate::thread_sync::{ThreadSharedTable, participant};
 use crate::vm::bytecode::{BytecodeProgram, Code};
 
@@ -114,6 +115,9 @@ struct VmStreamState {
   /// The settings the stream was opened with. A program asking for others
   /// gets a stream opened with them.
   settings: AudioStreamSettings,
+  /// The output device's rate (`f32` bits), written by the callback; 0
+  /// until its first batch.
+  output_rate: Arc<AtomicU32>,
 }
 
 /// Active audio thread state. The cpal stream is `!Send`, so we stash it in a
@@ -204,13 +208,70 @@ fn preferred_output_device_and_config()
   Ok((device, range.clone().with_sample_rate(rate)))
 }
 
-/// The sample rate `start-audio` would open a stream at right now — the
-/// same device/config selection the stream builder makes. `None` when no
-/// output device or usable config exists. Queried fresh on every call:
-/// the default output device can change between program runs (e.g.
-/// connecting bluetooth headphones between `--watch` reloads).
+/// The sample rate `start-audio` would open a stream at right now for a
+/// program that doesn't set one — the same device/config selection the
+/// stream builder makes, and the rate such a program's audio code runs at.
+/// `None` when no output device or usable config exists. Queried fresh on
+/// every call: the default output device can change between program runs
+/// (e.g. connecting bluetooth headphones between `--watch` reloads).
 pub fn query_output_sample_rate() -> Option<f32> {
   preferred_output_device_and_config()
+    .ok()
+    .map(|(_, config)| config.sample_rate().0 as f32)
+}
+
+/// The config among `ranges` (a device's supported configs) that runs at
+/// `rate` in `preferred`'s sample format and channel count, if the device
+/// has one.
+fn config_at_rate(
+  mut ranges: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
+  preferred: &cpal::SupportedStreamConfig,
+  rate: u32,
+) -> Option<cpal::SupportedStreamConfig> {
+  if preferred.sample_rate().0 == rate {
+    return Some(preferred.clone());
+  }
+  ranges
+    .find(|range| {
+      range.channels() == preferred.channels()
+        && range.sample_format() == preferred.sample_format()
+        && (range.min_sample_rate().0..=range.max_sample_rate().0)
+          .contains(&rate)
+    })
+    .map(|range| range.with_sample_rate(SampleRate(rate)))
+}
+
+/// The output device and config a stream opens with under `settings`: the
+/// preferred config (`preferred_output_device_and_config`), at the rate
+/// the program set when the device supports it.
+fn output_device_and_config(
+  settings: AudioStreamSettings,
+) -> Result<(cpal::Device, cpal::SupportedStreamConfig), String> {
+  let (device, preferred) = preferred_output_device_and_config()?;
+  let config = settings
+    .sample_rate
+    .and_then(|rate| {
+      config_at_rate(device.supported_output_configs().ok()?, &preferred, rate)
+    })
+    .unwrap_or(preferred);
+  Ok((device, config))
+}
+
+/// The rate the output device runs at under `settings`
+/// (`output-sample-rate`): the running stream's, when it was opened with
+/// them, else the rate `start-audio` would open one at. `None` when no
+/// output device or usable config exists.
+pub(crate) fn output_sample_rate(settings: AudioStreamSettings) -> Option<f32> {
+  if let Some(state) = AUDIO_STATE.lock().unwrap().as_ref()
+    && let Some(vm) = &state.vm
+    && vm.settings == settings
+  {
+    let rate = f32::from_bits(vm.output_rate.load(Ordering::Relaxed));
+    if rate > 0. {
+      return Some(rate);
+    }
+  }
+  output_device_and_config(settings)
     .ok()
     .map(|(_, config)| config.sample_rate().0 as f32)
 }
@@ -218,7 +279,8 @@ pub fn query_output_sample_rate() -> Option<f32> {
 /// Set up a cpal output stream whose callback hands the whole interleaved
 /// output buffer to `batch_fn` as `(output, channels, rate)`, opened on
 /// the device's preferred config (whose rate `query_output_sample_rate`
-/// reports) with `settings`' batch size. Returns the playing `Stream`,
+/// reports) with `settings`' batch size, at `settings`' rate when the
+/// device supports it (`rate` is the device's, either way). Returns the playing `Stream`,
 /// which must be kept alive: here it's stored in `AUDIO_STATE`, and
 /// embedders running their own audio engine on easl's device handling
 /// (like easl-studio) keep it themselves.
@@ -229,7 +291,7 @@ pub fn build_audio_stream_batched<F>(
 where
   F: FnMut(&mut [f32], usize, f32) + Send + 'static,
 {
-  let (device, supported) = preferred_output_device_and_config()?;
+  let (device, supported) = output_device_and_config(settings)?;
   let sample_format = supported.sample_format();
   let channels = supported.channels() as usize;
   let rate = supported.sample_rate().0 as f32;
@@ -369,11 +431,11 @@ where
 // produces, the real-time output callback consumes, and they meet only
 // through a lock-guarded shared buffer.
 //
-// Input and output are independent devices on separate clocks, at possibly
-// different rates. Input piling up is dropped (see
+// Input and output are independent devices on separate clocks. The input
+// is opened at the program's rate when the device supports it, and
+// resampled to it otherwise. Input piling up is dropped (see
 // `CapturedInput::take_frames`), keeping its latency at the least the two
-// streams' timing allows; no resampling is done, so a rate mismatch still
-// shows up as pitch drift.
+// streams' timing allows.
 
 /// Max frames buffered before the input callback drops the oldest — caps
 /// latency and prevents unbounded growth when nothing is consuming (e.g.
@@ -435,17 +497,26 @@ struct CapturedInput {
   min_leftover: Option<usize>,
   /// Output frames taken since the last trim.
   window_frames: usize,
+  /// The current input stream's sample rate.
+  rate: f32,
+  /// Converts the input to the program's rate, when they differ: the rate
+  /// it converts to, and the converter (see `take_frames`).
+  resampler: Option<(f32, Resampler)>,
+  /// Input frames on their way to the resampler.
+  scratch: Vec<f32>,
 }
 
 impl CapturedInput {
-  /// Starts accepting frames from a new stream with `channels` channels,
-  /// discarding what's buffered, and returns the stream's number.
-  fn restart(&mut self, channels: usize) -> u64 {
+  /// Starts accepting frames from a new stream with `channels` channels at
+  /// `rate`, discarding what's buffered, and returns the stream's number.
+  fn restart(&mut self, channels: usize, rate: f32) -> u64 {
     self.stream += 1;
     self.frames.channels = channels;
     self.frames.samples.clear();
     self.min_leftover = None;
     self.window_frames = 0;
+    self.rate = rate;
+    self.resampler = None;
     self.stream
   }
 
@@ -462,8 +533,11 @@ impl CapturedInput {
     }
   }
 
-  /// Moves the next `frames` frames into `buffer`, as
-  /// `AudioInputFrames::take_frames` does, after dropping the backlog. Input
+  /// Moves the next `frames` frames at the program's `rate` into `buffer`,
+  /// as `AudioInputFrames::take_frames` does, after dropping the backlog.
+  /// Input at another rate goes through a resampler, which takes the input
+  /// frames those frames need (about `frames` times the ratio of the
+  /// rates). Input
   /// and output run on separate clocks, so input can pile up: a stream that
   /// started before the output, a late output batch, an input device
   /// running fast. Once per `BACKLOG_WINDOW_FRAMES` of output, the frames
@@ -472,25 +546,46 @@ impl CapturedInput {
   /// least latency the two streams' timing allows, at the cost of one jump
   /// in the input. Input that keeps arriving faster than the output takes it
   /// stays within about two windows of surplus.
-  fn take_frames(&mut self, buffer: &mut Vec<f32>, frames: usize) {
-    if self.frames.channels > 0 {
-      let available = self.frames.samples.len() / self.frames.channels;
-      let leftover = available.saturating_sub(frames);
-      let min_leftover =
-        self.min_leftover.map_or(leftover, |m| m.min(leftover));
-      self.window_frames += frames;
-      if self.window_frames >= BACKLOG_WINDOW_FRAMES {
-        self
-          .frames
-          .samples
-          .drain(..min_leftover * self.frames.channels);
-        self.min_leftover = None;
-        self.window_frames = 0;
-      } else {
-        self.min_leftover = Some(min_leftover);
-      }
+  fn take_frames(&mut self, buffer: &mut Vec<f32>, frames: usize, rate: f32) {
+    let channels = self.frames.channels;
+    if channels == 0 || self.rate == rate {
+      self.drop_backlog(frames, frames);
+      self.frames.take_frames(buffer, frames);
+      return;
     }
-    self.frames.take_frames(buffer, frames);
+    if !matches!(&self.resampler, Some((to, _)) if *to == rate) {
+      self.resampler = Some((rate, Resampler::new(channels, self.rate, rate)));
+    }
+    let needed = self.resampler.as_ref().unwrap().1.frames_needed(frames);
+    self.drop_backlog(needed, frames);
+    self.frames.take_frames(&mut self.scratch, needed);
+    let (_, resampler) = self.resampler.as_mut().unwrap();
+    resampler.push(&self.scratch);
+    buffer.clear();
+    resampler.produce(frames, buffer);
+  }
+
+  /// Records that a batch of `output_frames` frames is about to take
+  /// `needed` input frames, and drops the backlog at the end of a window
+  /// (see `take_frames`).
+  fn drop_backlog(&mut self, needed: usize, output_frames: usize) {
+    if self.frames.channels == 0 {
+      return;
+    }
+    let available = self.frames.samples.len() / self.frames.channels;
+    let leftover = available.saturating_sub(needed);
+    let min_leftover = self.min_leftover.map_or(leftover, |m| m.min(leftover));
+    self.window_frames += output_frames;
+    if self.window_frames >= BACKLOG_WINDOW_FRAMES {
+      self
+        .frames
+        .samples
+        .drain(..min_leftover * self.frames.channels);
+      self.min_leftover = None;
+      self.window_frames = 0;
+    } else {
+      self.min_leftover = Some(min_leftover);
+    }
   }
 }
 
@@ -526,18 +621,42 @@ unsafe impl Send for AudioInputState {}
 static AUDIO_INPUT_STREAM: Mutex<Option<AudioInputState>> = Mutex::new(None);
 
 /// Fills `buffer` with the next `frames` captured input frames
-/// (interleaved), padding with silence on underrun, and returns their
-/// channel count: 0, with `buffer` empty, when nothing is listening. Called
-/// once per output batch by the audio driver, so the ring is locked once
-/// per batch rather than once per sample.
-pub(crate) fn drain_audio_input(buffer: &mut Vec<f32>, frames: usize) -> usize {
+/// (interleaved) at the program's `rate`, padding with silence on
+/// underrun, and returns their channel count and the input device's rate:
+/// 0 for both, with `buffer` empty, when nothing is listening. Called once
+/// per output batch by the audio driver, so the ring is locked once per
+/// batch rather than once per sample.
+pub(crate) fn drain_audio_input(
+  buffer: &mut Vec<f32>,
+  frames: usize,
+  rate: f32,
+) -> (usize, f32) {
   let Some(ring) = AUDIO_INPUT_RING.get() else {
     buffer.clear();
-    return 0;
+    return (0, 0.);
   };
   let mut ring = ring.lock().unwrap();
-  ring.take_frames(buffer, frames);
-  ring.frames.channels
+  ring.take_frames(buffer, frames, rate);
+  (ring.frames.channels, ring.input_rate())
+}
+
+impl CapturedInput {
+  /// The input stream's rate, 0 when nothing is listening.
+  fn input_rate(&self) -> f32 {
+    if self.frames.channels == 0 {
+      0.
+    } else {
+      self.rate
+    }
+  }
+}
+
+/// The rate the audio input stream captures at, 0 when nothing is
+/// listening (`input-sample-rate`).
+pub(crate) fn input_sample_rate() -> f32 {
+  AUDIO_INPUT_RING
+    .get()
+    .map_or(0., |ring| ring.lock().unwrap().input_rate())
 }
 
 /// The names of the available audio input devices, sorted alphabetically
@@ -591,17 +710,26 @@ fn resolve_input_device(name: Option<&str>) -> Result<cpal::Device, String> {
 /// Starts (or replaces) the real-time audio-input capture stream. `None`
 /// uses the system default input device (typically the microphone); a name
 /// selects a specific device by substring (e.g. a line-in / audio jack).
-/// The stream is opened with `settings`' batch size. Incoming frames, every
-/// channel kept, are pushed into the shared ring that `(audio-input)`
-/// reads.
+/// The stream is opened with `settings`' batch size, at the program's rate
+/// (`settings`' or the output's) when the device supports it. Incoming
+/// frames, every channel kept, are pushed into the shared ring that
+/// `(audio-input)` reads.
 pub fn start_audio_input(
   device_name: Option<&str>,
   settings: AudioStreamSettings,
 ) -> Result<(), String> {
   let device = resolve_input_device(device_name)?;
-  let supported = device
+  let preferred = device
     .default_input_config()
     .map_err(|e| format!("query default audio input config: {e}"))?;
+  let program_rate = settings
+    .sample_rate
+    .or_else(|| query_output_sample_rate().map(|rate| rate as u32));
+  let supported = program_rate
+    .and_then(|rate| {
+      config_at_rate(device.supported_input_configs().ok()?, &preferred, rate)
+    })
+    .unwrap_or(preferred);
   // A stream already capturing this device with this config and these
   // settings is kept (a reload's `start-listening`): restarting it would
   // drop the input for the new stream's startup, about a tenth of a second.
@@ -618,6 +746,7 @@ pub fn start_audio_input(
   }
   let sample_format = supported.sample_format();
   let channels = supported.channels() as usize;
+  let rate = supported.sample_rate().0 as f32;
   let config = stream_config(&supported, settings, "input");
   let ring = audio_input_ring().clone();
   // The old stream is paused, not just dropped: for an input device other
@@ -627,7 +756,7 @@ pub fn start_audio_input(
   if let Some(old) = AUDIO_INPUT_STREAM.lock().unwrap().take() {
     let _ = old.stream.pause();
   }
-  let stream_number = ring.lock().unwrap().restart(channels);
+  let stream_number = ring.lock().unwrap().restart(channels, rate);
   let failed = Arc::new(AtomicBool::new(false));
   let stream = build_input_stream_in_format(
     &device,
@@ -647,7 +776,7 @@ pub fn start_audio_input(
   let stream = match stream {
     Ok(stream) => stream,
     Err(e) => {
-      ring.lock().unwrap().restart(0);
+      ring.lock().unwrap().restart(0, 0.);
       return Err(e);
     }
   };
@@ -774,6 +903,12 @@ pub struct VmAudioDriver {
   /// frame per sample from the capture ring (locking it once per batch) into
   /// the program's `audio_input`.
   reads_audio_input: bool,
+  /// Whether the program reads the input's sample rate without reading
+  /// input, which each batch then looks up.
+  reads_input_rate: bool,
+  /// The output device's rate, when it differs from the rate the program
+  /// runs at (`set_output_rate`).
+  output_rate: Option<f32>,
   /// When set, input frames come from this instead of the live capture
   /// ring: tests (which must never open a real input device) and hosts with
   /// their own input. Padded with silence when exhausted.
@@ -881,6 +1016,7 @@ impl VmAudioDriver {
       .get_global_slot("easl_midi_notes")
       .map(|(slot, _)| slot as usize);
     let reads_audio_input = program.code.reads_audio_input();
+    let reads_input_rate = program.code.reads_input_rate();
     Ok(Self {
       program,
       function_names: function_names.to_vec(),
@@ -894,6 +1030,8 @@ impl VmAudioDriver {
       midi_down_notes_region,
       midi_notes_slot,
       reads_audio_input,
+      reads_input_rate,
+      output_rate: None,
       audio_input_override: None,
       last_midi_generation: None,
       midi_override: None,
@@ -1027,6 +1165,13 @@ impl VmAudioDriver {
       self.program.get_function_return_position(fn_index) as usize;
   }
 
+  /// Sets the output device's rate, which `(output-sample-rate)` reads, for
+  /// a program running at another rate (resampled to it). Without it, the
+  /// output runs at the program's rate.
+  pub(crate) fn set_output_rate(&mut self, rate: f32) {
+    self.output_rate = Some(rate);
+  }
+
   /// The runtime error the audio code stopped with, if it has.
   pub fn runtime_error(&self) -> Option<&str> {
     self.runtime_error.as_deref()
@@ -1059,17 +1204,28 @@ impl VmAudioDriver {
     if let Some(slot) = self.rate_slot {
       self.program.stack[slot] = rate.to_bits();
     }
+    self.program.audio_output_rate = self.output_rate.unwrap_or(rate);
     self.refresh_midi();
     // Pull this batch's captured input frames up front (one ring lock per
-    // batch); each sample then selects its frame.
+    // batch); each sample then selects its frame. Input a host supplies is
+    // at the program's rate.
     if self.reads_audio_input {
       let input = &mut self.program.audio_input;
-      input.channels = match self.audio_input_override.as_mut() {
+      let input_rate;
+      (input.channels, input_rate) = match self.audio_input_override.as_mut() {
         Some(frames_override) => {
           frames_override.take_frames(&mut input.frames, frames);
-          frames_override.channels
+          (frames_override.channels, rate)
         }
-        None => drain_audio_input(&mut input.frames, frames),
+        None => drain_audio_input(&mut input.frames, frames, rate),
+      };
+      self.program.audio_input_rate =
+        if input.channels == 0 { 0. } else { input_rate };
+    } else if self.reads_input_rate {
+      self.program.audio_input_rate = match &self.audio_input_override {
+        Some(frames_override) if frames_override.channels > 0 => rate,
+        Some(_) => 0.,
+        None => input_sample_rate(),
       };
     }
     for i in 0..frames {
@@ -1182,6 +1338,10 @@ pub fn start_audio_thread_vm(
   let cb_reset_time = reset_time.clone();
   let stopped = Arc::new(AtomicBool::new(false));
   let cb_stopped = stopped.clone();
+  let output_rate = Arc::new(AtomicU32::new(0));
+  let cb_output_rate = output_rate.clone();
+  let program_rate = settings.sample_rate.map(|rate| rate as f32);
+  let mut conversion = OutputConversion::default();
   let batch = move |output: &mut [f32], channels: usize, rate: f32| {
     // Apply any pending swap first, so it takes effect at a batch
     // boundary. `try_lock` only: if the main thread happens to be
@@ -1209,19 +1369,8 @@ pub fn start_audio_thread_vm(
     if cb_reset_time.swap(false, Ordering::Relaxed) {
       driver.reset_time();
     }
-    let frame_count = output.len() / channels;
-    let mut frames = output.chunks_mut(channels);
-    driver.run_batch(
-      frame_count,
-      rate,
-      |sample| {
-        for s in frames.next().expect("emit called past batch end") {
-          *s = sample;
-        }
-      },
-      |_| {},
-      |_| {},
-    );
+    cb_output_rate.store(rate.to_bits(), Ordering::Relaxed);
+    conversion.run_batch(&mut driver, output, channels, rate, program_rate);
     if driver.take_stop() {
       cb_stopped.store(true, Ordering::Relaxed);
     }
@@ -1237,11 +1386,81 @@ pub fn start_audio_thread_vm(
       stopped,
       restart,
       settings,
+      output_rate,
     }),
     #[cfg(feature = "c_audio")]
     c: None,
   });
   Ok(())
+}
+
+/// Runs a driver's batches for an output device, converting from the rate
+/// the program runs at when the device runs at another, with the buffers
+/// that takes (reused, so steady-state batches allocate nothing).
+#[derive(Default)]
+struct OutputConversion {
+  /// The rates it converts between, and the converter.
+  resampler: Option<((f32, f32), Resampler)>,
+  /// The program's samples for the current batch.
+  samples: Vec<f32>,
+  /// Those samples at the device's rate.
+  converted: Vec<f32>,
+}
+
+impl OutputConversion {
+  /// Fills `output` (interleaved, `channels` samples a frame, each frame
+  /// one sample on every channel) at the device's `rate` from samples the
+  /// driver computes at `program_rate` (the device's, when `None`).
+  fn run_batch(
+    &mut self,
+    driver: &mut VmAudioDriver,
+    output: &mut [f32],
+    channels: usize,
+    rate: f32,
+    program_rate: Option<f32>,
+  ) {
+    let frame_count = output.len() / channels;
+    let program_rate = program_rate.unwrap_or(rate);
+    let mut frames = output.chunks_mut(channels);
+    if program_rate == rate {
+      driver.run_batch(
+        frame_count,
+        rate,
+        |sample| {
+          frames
+            .next()
+            .expect("emit called past batch end")
+            .fill(sample);
+        },
+        |_| {},
+        |_| {},
+      );
+      return;
+    }
+    driver.set_output_rate(rate);
+    if !matches!(&self.resampler, Some((rates, _)) if *rates == (program_rate, rate))
+    {
+      self.resampler =
+        Some(((program_rate, rate), Resampler::new(1, program_rate, rate)));
+    }
+    let (_, resampler) = self.resampler.as_mut().unwrap();
+    let needed = resampler.frames_needed(frame_count);
+    self.samples.clear();
+    let samples = &mut self.samples;
+    driver.run_batch(
+      needed,
+      program_rate,
+      |sample| samples.push(sample),
+      |_| {},
+      |_| {},
+    );
+    resampler.push(&self.samples);
+    self.converted.clear();
+    resampler.produce(frame_count, &mut self.converted);
+    for (frame, &sample) in frames.zip(&self.converted) {
+      frame.fill(sample.clamp(-1.0, 1.0));
+    }
+  }
 }
 
 /// Restarts a running VM-backed audio stream's clock at its next batch
@@ -1531,9 +1750,9 @@ mod audio_input_frames_tests {
   #[test]
   fn replaced_streams_are_ignored() {
     let mut input = CapturedInput::default();
-    let first = input.restart(1);
+    let first = input.restart(1, 48_000.);
     input.push_frames(first, [1.], 16);
-    let second = input.restart(1);
+    let second = input.restart(1, 48_000.);
     input.push_frames(first, [2.], 16);
     input.push_frames(second, [3.], 16);
     assert_eq!(input.frames.samples, [3.]);
@@ -1550,7 +1769,7 @@ mod audio_input_frames_tests {
   #[test]
   fn backlog_is_trimmed() {
     let mut input = CapturedInput::default();
-    let stream = input.restart(1);
+    let stream = input.restart(1, 48_000.);
     let frames = 512;
     input.push_frames(stream, block(0, 3 * frames), usize::MAX);
     let mut buffer = vec![];
@@ -1558,7 +1777,7 @@ mod audio_input_frames_tests {
     for batch in 0..2 * batches_per_window {
       let start = (3 + batch) * frames;
       input.push_frames(stream, block(start, frames), usize::MAX);
-      input.take_frames(&mut buffer, frames);
+      input.take_frames(&mut buffer, frames, 48_000.);
       let backlog = input.frames.samples.len();
       if batch + 1 < batches_per_window {
         assert_eq!(backlog, 3 * frames, "batch {batch}");
@@ -1574,12 +1793,12 @@ mod audio_input_frames_tests {
   #[test]
   fn fast_input_stays_bounded() {
     let mut input = CapturedInput::default();
-    let stream = input.restart(1);
+    let stream = input.restart(1, 48_000.);
     let (arriving, taken) = (600, 512);
     let mut buffer = vec![];
     for batch in 0..1000 {
       input.push_frames(stream, block(batch * arriving, arriving), usize::MAX);
-      input.take_frames(&mut buffer, taken);
+      input.take_frames(&mut buffer, taken, 48_000.);
       assert!(
         input.frames.samples.len()
           <= 2 * (BACKLOG_WINDOW_FRAMES / taken) * (arriving - taken),
@@ -1588,16 +1807,55 @@ mod audio_input_frames_tests {
       );
     }
   }
+
+  /// Input at another rate than the program's comes out at the program's:
+  /// a 44.1 kHz input sine (with a few frames buffered ahead, as a live
+  /// stream has), arriving 441 frames per 480-frame batch of a 48 kHz
+  /// program, comes out as the same sine at 48 kHz across batches, with no
+  /// backlog building up.
+  #[test]
+  fn input_is_resampled_to_the_program_rate() {
+    let mut input = CapturedInput::default();
+    let stream = input.restart(1, 44_100.);
+    let sine = |frame: usize, rate: f32| {
+      (std::f32::consts::TAU * 440. * frame as f32 / rate).sin()
+    };
+    let ahead = 4;
+    input.push_frames(stream, (0..ahead).map(|f| sine(f, 44_100.)), usize::MAX);
+    let mut buffer = vec![];
+    let batches_per_window = BACKLOG_WINDOW_FRAMES / 480;
+    for batch in 0..200 {
+      let arriving = ahead + batch * 441..ahead + (batch + 1) * 441;
+      input.push_frames(
+        stream,
+        arriving.map(|frame| sine(frame, 44_100.)),
+        usize::MAX,
+      );
+      input.take_frames(&mut buffer, 480, 48_000.);
+      assert_eq!(buffer.len(), 480);
+      if batch < batches_per_window {
+        for (i, &sample) in buffer.iter().enumerate() {
+          let frame = batch * 480 + i;
+          let expected = sine(frame, 48_000.);
+          assert!(
+            frame < 2 || (sample - expected).abs() < 0.002,
+            "batch {batch}, frame {i}: {sample} vs {expected}"
+          );
+        }
+      }
+      assert!(input.frames.samples.len() <= 441 + ahead, "batch {batch}");
+    }
+  }
 }
 
 #[cfg(test)]
 mod stream_config_tests {
   use cpal::{
     BufferSize, SampleFormat, SampleRate, SupportedBufferSize,
-    SupportedStreamConfig,
+    SupportedStreamConfig, SupportedStreamConfigRange,
   };
 
-  use super::stream_config;
+  use super::{config_at_rate, stream_config};
   use crate::interpreter::AudioStreamSettings;
 
   fn device(buffer_size: SupportedBufferSize) -> SupportedStreamConfig {
@@ -1612,6 +1870,7 @@ mod stream_config_tests {
   fn batch(frames: Option<u32>) -> AudioStreamSettings {
     AudioStreamSettings {
       batch_frames: frames,
+      sample_rate: None,
     }
   }
 
@@ -1639,5 +1898,35 @@ mod stream_config_tests {
     assert_eq!(opened(&unknown, None), BufferSize::Default);
     let config = stream_config(&ranged, batch(Some(64)), "output");
     assert_eq!((config.channels, config.sample_rate.0), (2, 48_000));
+  }
+
+  /// A device is opened at the program's rate in its preferred format and
+  /// channel count when one of its configs supports it.
+  #[test]
+  fn configs_at_a_rate() {
+    let preferred = device(SupportedBufferSize::Unknown);
+    let range = |channels, format, min, max| {
+      SupportedStreamConfigRange::new(
+        channels,
+        SampleRate(min),
+        SampleRate(max),
+        SupportedBufferSize::Unknown,
+        format,
+      )
+    };
+    let ranges = [
+      range(1, SampleFormat::F32, 8_000, 192_000),
+      range(2, SampleFormat::I16, 8_000, 192_000),
+      range(2, SampleFormat::F32, 44_100, 44_100),
+      range(2, SampleFormat::F32, 88_200, 96_000),
+    ];
+    let at = |rate| {
+      config_at_rate(ranges.iter().cloned(), &preferred, rate)
+        .map(|config| (config.sample_rate().0, config.channels()))
+    };
+    assert_eq!(at(48_000), Some((48_000, 2)));
+    assert_eq!(at(44_100), Some((44_100, 2)));
+    assert_eq!(at(96_000), Some((96_000, 2)));
+    assert_eq!(at(22_050), None);
   }
 }

@@ -1,4 +1,4 @@
-`set-audio-batch-size` was called after `start-audio` or `start-listening`. Call it before either: the audio streams are opened at the batch size set when they start
+`set-audio-batch-size` was called after `start-audio` or `start-listening`. Call it before either: the audio streams are opened with the settings set when they start
 data/cpu/audio_batch_size_after_start_error.easl
 6 |   (start-listening)
 7 |   (set-audio-batch-size 64u))

@@ -1,0 +1,5 @@
+`set-sample-rate` was called with 0 Hz; a sample rate is above 0
+data/cpu/zero_sample_rate_error.easl
+3 | (defn main []
+4 |   (set-sample-rate 0u))
+      ^^^^^^^^^^^^^^^^^^^^

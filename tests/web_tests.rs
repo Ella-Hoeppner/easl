@@ -249,6 +249,11 @@ mod harness {
       "its output depends on StringIO's 8 Hz sample rate and simulated \
        frames",
     ),
+    (
+      "cpu/sample_rate_setting",
+      "prints StringIO's 8 Hz output rate; the browser's is its audio \
+       context's (web/audio_sample_rate covers the setting there)",
+    ),
   ];
 
   /// Tests whose page is served without the cross-origin isolation headers

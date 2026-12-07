@@ -1,0 +1,7 @@
+print: 8.
+print: 0.
+start-audio: listen
+spawn-window
+frame 0
+audio-batch 0 x2
+samples: 0.88 0.88

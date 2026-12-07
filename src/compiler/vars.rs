@@ -597,8 +597,10 @@ impl Program {
 }
 
 /// The builtins that read input the program receives while it runs, with
-/// what they read, and `sample-rate`, which reads the audio device's rate.
-const INPUT_BUILTINS: [(&str, &str); 9] = [
+/// what they read. The sample rates are among them: the audio devices'
+/// rates are known only once the program runs, and the program's own rate
+/// once it has run `set-sample-rate`, if it does.
+const INPUT_BUILTINS: [(&str, &str); 11] = [
   ("audio-time", "the audio clock"),
   ("audio-input", "audio input"),
   ("audio-input-channel-count", "audio input"),
@@ -608,6 +610,8 @@ const INPUT_BUILTINS: [(&str, &str); 9] = [
   ("down-midi-notes", "MIDI input"),
   ("get-midi-note", "MIDI input"),
   ("sample-rate", "the sample rate"),
+  ("input-sample-rate", "the sample rate"),
+  ("output-sample-rate", "the sample rate"),
 ];
 
 impl TypedExp {
@@ -625,8 +629,7 @@ impl TypedExp {
       .map(|(_, read)| *read)
   }
 
-  /// What input this reads, directly or through the functions it calls,
-  /// besides the sample rate (fixed for the whole run).
+  /// What input this reads, directly or through the functions it calls.
   fn input_reads(
     &self,
     visited: &mut HashSet<usize>,
@@ -634,9 +637,7 @@ impl TypedExp {
     let mut reads = BTreeSet::new();
     self
       .walk(&mut |exp| {
-        if let Some(read) = exp.reads_input()
-          && read != "the sample rate"
-        {
+        if let Some(read) = exp.reads_input() {
           reads.insert(read);
         }
         if let ExpKind::Application(callee, _) = &exp.kind

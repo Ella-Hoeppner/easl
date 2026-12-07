@@ -429,6 +429,11 @@ pub enum Op {
   // `(reset-audio-time)`, in both modes: the host restarts the audio clock
   // (`VmHost::reset_audio_time`). No operands.
   ResetAudioTime,
+  // `(input-sample-rate)` / `(output-sample-rate)`, in both modes: the
+  // host's (`VmHost::input_sample_rate`/`output_sample_rate`), written to
+  // `return_position`.
+  InputSampleRate,
+  OutputSampleRate,
 
   // Host interface (CPU-runtime mode only; never emitted for audio).
   // `arg_positions[0]` indexes `Code::host_ops`. Everything the CPU
@@ -656,7 +661,10 @@ impl Instruction {
       Op::DynResize => a1,
       Op::MarkSharedDirty | Op::MarkGpuNewer | Op::CheckGpuRead => 0,
       Op::LoopedAudioTime | Op::AudioInputChannel => a0.max(r),
-      Op::AudioInputMix | Op::AudioInputChannelCount => r,
+      Op::AudioInputMix
+      | Op::AudioInputChannelCount
+      | Op::InputSampleRate
+      | Op::OutputSampleRate => r,
       // The message kind in `return_position` is an immediate.
       Op::SendMidi => a0.max(a1).max(a2),
       // The var's slots are a global's, covered by the globals' range.
@@ -1051,6 +1059,10 @@ pub(crate) enum HostOp {
   SetAudioBatchSize {
     frames_slot: u16,
   },
+  /// `(set-sample-rate rate)`: `rate_slot` holds the `u32` rate.
+  SetSampleRate {
+    rate_slot: u16,
+  },
   /// `(listenable-sources)`: build a `[String]` of the available input
   /// device names (sorted) as a fresh heap cell, writing its id to `dest`.
   ListenableSources {
@@ -1441,6 +1453,11 @@ pub(crate) trait VmHost {
   fn send_midi(&mut self, message: MidiMessage);
   /// Restarts the audio clock (`Op::ResetAudioTime`).
   fn reset_audio_time(&mut self);
+  /// The audio input's sample rate, 0 when nothing is listening
+  /// (`Op::InputSampleRate`).
+  fn input_sample_rate(&mut self) -> f32;
+  /// The audio output's sample rate (`Op::OutputSampleRate`).
+  fn output_sample_rate(&mut self) -> f32;
 }
 
 /// Host for pure-math execution (audio, tests): host calls never occur.
@@ -1465,14 +1482,23 @@ impl VmHost for NoopHost {
   fn reset_audio_time(&mut self) {
     unreachable!("audio clock reset in hostless VM execution")
   }
+  fn input_sample_rate(&mut self) -> f32 {
+    unreachable!("input sample rate read in hostless VM execution")
+  }
+  fn output_sample_rate(&mut self) -> f32 {
+    unreachable!("output sample rate read in hostless VM execution")
+  }
 }
 
 /// Host for audio-thread execution: host calls never occur, MIDI messages
-/// are collected for the audio driver to send after its batch, and a clock
-/// reset is recorded for the driver to apply after the sample.
+/// are collected for the audio driver to send after its batch, a clock
+/// reset is recorded for the driver to apply after the sample, and the
+/// devices' rates are the ones the driver set on the program.
 pub struct AudioHost<'a> {
   pub midi_out: &'a mut Vec<MidiMessage>,
   pub reset_time: &'a mut bool,
+  pub input_rate: f32,
+  pub output_rate: f32,
 }
 impl VmHost for AudioHost<'_> {
   type Error = std::convert::Infallible;
@@ -1493,6 +1519,12 @@ impl VmHost for AudioHost<'_> {
   }
   fn reset_audio_time(&mut self) {
     *self.reset_time = true;
+  }
+  fn input_sample_rate(&mut self) -> f32 {
+    self.input_rate
+  }
+  fn output_sample_rate(&mut self) -> f32 {
+    self.output_rate
   }
 }
 
@@ -1748,6 +1780,14 @@ impl Code {
       )
     })
   }
+  /// Whether the program reads the audio input's sample rate.
+  #[cfg(feature = "window")]
+  pub(crate) fn reads_input_rate(&self) -> bool {
+    self
+      .function_instructions
+      .iter()
+      .any(|instruction| instruction.op == Op::InputSampleRate)
+  }
   /// This program's encoding, for [`Code::from_bytes`].
   pub fn to_bytes(&self) -> Vec<u8> {
     postcard::to_allocvec(self).expect("serializing bytecode failed")
@@ -1936,6 +1976,11 @@ pub struct BytecodeProgram {
   /// before every sample; zero outside the audio thread.
   pub(crate) audio_samples: u64,
   pub(crate) audio_rate: f32,
+  /// The audio devices' rates, which `(input-sample-rate)` and
+  /// `(output-sample-rate)` read in audio code. Set by the driver before
+  /// every batch; zero outside the audio thread.
+  pub(crate) audio_input_rate: f32,
+  pub(crate) audio_output_rate: f32,
   /// The audio input the `AudioInput*` ops read: the audio driver's batch
   /// of captured frames, and the current sample's frame. Empty outside the
   /// audio thread.
@@ -2010,6 +2055,8 @@ impl BytecodeProgram {
       gpu_newer: vec![false; code.host_bindings.len()],
       audio_samples: 0,
       audio_rate: 0.,
+      audio_input_rate: 0.,
+      audio_output_rate: 0.,
       audio_input: AudioInput::default(),
       trap_site: vec![],
       code,
@@ -2101,9 +2148,13 @@ impl BytecodeProgram {
     midi_out: &mut Vec<MidiMessage>,
     reset_time: &mut bool,
   ) -> Result<(), Trap> {
+    let (input_rate, output_rate) =
+      (self.audio_input_rate, self.audio_output_rate);
     match self.execute_with_host(&mut AudioHost {
       midi_out,
       reset_time,
+      input_rate,
+      output_rate,
     }) {
       Ok(RunResult::Trapped(trap)) => Err(trap),
       Ok(_) => Ok(()),
@@ -2136,6 +2187,8 @@ impl BytecodeProgram {
       gpu_newer,
       audio_samples,
       audio_rate,
+      audio_input_rate: _,
+      audio_output_rate: _,
       audio_input,
       trap_site,
     } = self;
@@ -2450,6 +2503,14 @@ impl BytecodeProgram {
           }
         }
         Op::ResetAudioTime => host.reset_audio_time(),
+        Op::InputSampleRate => {
+          stack[instruction.return_position as usize] =
+            host.input_sample_rate().to_bits();
+        }
+        Op::OutputSampleRate => {
+          stack[instruction.return_position as usize] =
+            host.output_sample_rate().to_bits();
+        }
         Op::MarkGpuNewer => {
           gpu_newer[instruction.arg_positions[0] as usize] = true;
         }

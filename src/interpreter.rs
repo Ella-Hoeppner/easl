@@ -45,6 +45,7 @@ use crate::compiler::{
     wgsl_matrix_column_stride_in_u32s,
   },
   vars::{GroupAndBinding, TopLevelVariableKind, VariableAddressSpace},
+  wgsl::SAMPLE_RATE_VAR,
 };
 use crate::external::ExternalVars;
 use crate::midi_out::{MidiMessage, MidiOutKind, sysex_message};
@@ -167,11 +168,13 @@ pub enum UserspaceEvalError {
   #[error("Audio runtime error: {0}")]
   AudioRuntimeError(String),
   #[error(
-    "`set-audio-batch-size` was called after `start-audio` or \
-     `start-listening`. Call it before either: the audio streams are \
-     opened at the batch size set when they start"
+    "`{0}` was called after `start-audio` or `start-listening`. Call it \
+     before either: the audio streams are opened with the settings set \
+     when they start"
   )]
-  AudioBatchSizeAfterStart,
+  AudioSettingAfterStart(&'static str),
+  #[error("`set-sample-rate` was called with 0 Hz; a sample rate is above 0")]
+  ZeroSampleRate,
   #[error("No `@cpu` entry point found")]
   NoCpuEntryPoint,
   #[error("Multiple `@cpu` entry points found, must specify a particular one")]
@@ -958,6 +961,37 @@ fn apply_wav_builtin(
       Ok(Value::Unit)
     }
     _ => unreachable!("apply_wav_builtin called with non-wav builtin {f_name}"),
+  }
+}
+
+/// The sample-rate builtins: setting the program's rate, which main's
+/// `(sample-rate)` reads from then on, and the devices' rates.
+fn apply_sample_rate_builtin<IO: IOManager>(
+  f_name: &str,
+  args: &[(Value, Type)],
+  env: &mut EvaluationEnvironment<IO>,
+) -> Result<Value, EvalException> {
+  match f_name {
+    "set-sample-rate" => {
+      let Value::Prim(Primitive::U32(rate)) = args[0].0 else {
+        panic!("set-sample-rate: expected a u32 rate")
+      };
+      env.set_sample_rate(rate)?;
+      let name: Arc<str> = SAMPLE_RATE_VAR.into();
+      if let Some(binding) =
+        env.bindings.get_mut(&name).and_then(|v| v.last_mut())
+      {
+        binding.0 = Value::Prim(Primitive::F32(rate as f32));
+        env.mark_cpu_written(&[name]);
+      }
+      Ok(Value::Unit)
+    }
+    "input-sample-rate" => {
+      Ok(Value::Prim(Primitive::F32(env.io.input_sample_rate())))
+    }
+    _ => Ok(Value::Prim(Primitive::F32(
+      env.io.output_sample_rate(env.audio_settings),
+    ))),
   }
 }
 
@@ -2852,6 +2886,9 @@ fn apply_builtin_fn<IO: IOManager>(
       env.set_audio_batch_size(frames)?;
       Ok(Value::Unit)
     }
+    "set-sample-rate" | "input-sample-rate" | "output-sample-rate" => {
+      apply_sample_rate_builtin(&f_name, &args, env)
+    }
     "select-midi-output" => {
       let Value::String(name) = &args[0].0 else {
         panic!("select-midi-output: expected string port name")
@@ -3845,6 +3882,8 @@ pub enum IOEvent {
     entry: String,
     /// The batch size the program set, if it set one.
     batch_frames: Option<u32>,
+    /// The sample rate the program set, if it set one.
+    sample_rate: Option<u32>,
   },
   /// A MIDI message sent from the main thread, its bytes status first.
   MidiOut(Vec<u8>),
@@ -4567,16 +4606,19 @@ impl<IO: IOManager> FrameDriver for AstFrameDriver<'_, IO> {
 }
 
 /// How a program asks the host to open its audio streams: what it set
-/// before its first `start-audio` or `start-listening` (`set-audio-batch-size`).
-/// A host that opens real devices requests these from them; one that
-/// doesn't (tests, an embedder running its own audio engine) may ignore
-/// them.
+/// before its first `start-audio` or `start-listening`
+/// (`set-audio-batch-size`, `set-sample-rate`). A host that opens real
+/// devices requests these from them; one that doesn't (tests, an embedder
+/// running its own audio engine) may ignore them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AudioStreamSettings {
   /// The frames per batch (one device callback) to request, or `None` when
   /// the program didn't set one (a native stream then requests 512). A
   /// device clamps it to the sizes it supports.
   pub batch_frames: Option<u32>,
+  /// The rate the program's audio code runs at, or `None` for the output
+  /// device's. A device that can't run at it is resampled.
+  pub sample_rate: Option<u32>,
 }
 
 pub trait IOManager: Sized {
@@ -4882,16 +4924,28 @@ pub trait IOManager: Sized {
   fn select_midi_output(&mut self, _name: &str) -> Result<(), EvalError> {
     Ok(())
   }
-  /// The sample rate the audio stream runs (or would run) at, readable
-  /// before any stream exists — main-thread `(sample-rate)` calls report
-  /// this (the audio thread's copy is written by the driver from the live
-  /// stream instead). `StdoutIO` queries the output device with the same
+  /// The sample rate the audio stream runs (or would run) at for a program
+  /// that doesn't set one, readable before any stream exists — main-thread
+  /// `(sample-rate)` calls report this until `set-sample-rate` (the audio
+  /// thread's copy is written by the driver instead). `StdoutIO` queries the output device with the same
   /// config selection the stream builder uses; this default is only a
   /// no-device fallback. Test managers (`StringIO`, `ThreadSyncIO`, and
   /// `CaptureIO` via this default) pin fixed rates instead, so goldens
   /// stay machine-independent.
   fn sample_rate(&self) -> f32 {
     44_100.
+  }
+  /// The rate the audio output device runs at, or would run at when opened
+  /// with `settings` (`output-sample-rate`). Default: `sample_rate`, the
+  /// output's rate when it can't run at the program's.
+  fn output_sample_rate(&self, _settings: AudioStreamSettings) -> f32 {
+    self.sample_rate()
+  }
+  /// The rate the audio input stream captures at, or 0 when nothing is
+  /// listening (`input-sample-rate`). Default: 0, like
+  /// `start_audio_input`'s default, which listens to nothing.
+  fn input_sample_rate(&self) -> f32 {
+    0.
   }
   /// Makes the shared words (zeroed, `words` long) of the shared var at
   /// `index` holding atomics, which every participant operates on directly.
@@ -5381,6 +5435,14 @@ impl IOManager for StdoutIO {
     crate::audio::reset_audio_time();
   }
   #[cfg(feature = "window")]
+  fn output_sample_rate(&self, settings: AudioStreamSettings) -> f32 {
+    crate::audio::output_sample_rate(settings).unwrap_or(self.sample_rate())
+  }
+  #[cfg(feature = "window")]
+  fn input_sample_rate(&self) -> f32 {
+    crate::audio::input_sample_rate()
+  }
+  #[cfg(feature = "window")]
   fn midi_output_ports(&self) -> Vec<String> {
     crate::midi::output_port_names()
   }
@@ -5538,6 +5600,7 @@ impl IOManager for StringIO {
     self.events.push(IOEvent::StartAudio {
       entry: entry_name.to_string(),
       batch_frames: settings.batch_frames,
+      sample_rate: settings.sample_rate,
     });
     Ok(())
   }
@@ -5546,6 +5609,7 @@ impl IOManager for StringIO {
     self.events.push(IOEvent::StartAudio {
       entry: entry_name.to_string(),
       batch_frames: None,
+      sample_rate: None,
     });
     Ok(())
   }
@@ -6090,9 +6154,27 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
   /// started, since they keep the batch size they were opened at.
   fn set_audio_batch_size(&mut self, frames: u32) -> Result<(), EvalError> {
     if self.audio_streams_started {
-      return Err(UserspaceEvalError::AudioBatchSizeAfterStart.into());
+      return Err(
+        UserspaceEvalError::AudioSettingAfterStart("set-audio-batch-size")
+          .into(),
+      );
     }
     self.audio_settings.batch_frames = Some(frames);
+    Ok(())
+  }
+  /// `(set-sample-rate rate)`: an error once the audio streams have
+  /// started, like `set_audio_batch_size`, or for 0 Hz. The runtime then
+  /// writes main's copy of `easl_sample_rate`, which `(sample-rate)` reads.
+  fn set_sample_rate(&mut self, rate: u32) -> Result<(), EvalError> {
+    if self.audio_streams_started {
+      return Err(
+        UserspaceEvalError::AudioSettingAfterStart("set-sample-rate").into(),
+      );
+    }
+    if rate == 0 {
+      return Err(UserspaceEvalError::ZeroSampleRate.into());
+    }
+    self.audio_settings.sample_rate = Some(rate);
     Ok(())
   }
   /// The settings for an audio stream starting now (`start-audio`,
@@ -6321,13 +6403,12 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
   /// Binds a top-level variable to its starting value.
   fn bind_top_level_var(&mut self, name: Arc<str>, value: Value, ty: Type) {
     // Main's copy of the implicit `easl_sample_rate` var (see
-    // `Program::extract_audio_info`), which shaders read too: the stream
-    // rate is fixed and
-    // knowable before any stream exists, so main-thread `(sample-rate)`
-    // calls, including in the initializers after this one and closure
-    // constructors sizing delay buffers during `start-audio` argument
-    // evaluation, read a real value. The audio thread's own copy is
-    // written by the driver instead.
+    // `Program::extract_audio_info`), which shaders read too: the output
+    // device's rate, knowable before any stream exists, so main-thread
+    // `(sample-rate)` calls, like closure constructors sizing delay buffers
+    // during `start-audio` argument evaluation, read a real value until the
+    // program sets its own (`set-sample-rate`). The audio thread's own copy
+    // is written by the driver instead.
     let value = if &*name == "easl_sample_rate" {
       Value::Prim(Primitive::F32(self.io.sample_rate()))
     } else {
@@ -9018,6 +9099,12 @@ impl<IO: IOManager> crate::vm::bytecode::VmHost for VmHostView<'_, IO> {
   fn reset_audio_time(&mut self) {
     self.env.io.reset_audio_time();
   }
+  fn input_sample_rate(&mut self) -> f32 {
+    self.env.io.input_sample_rate()
+  }
+  fn output_sample_rate(&mut self) -> f32 {
+    self.env.io.output_sample_rate(self.env.audio_settings)
+  }
   fn host_call(
     &mut self,
     op: &crate::vm::bytecode::HostOp,
@@ -10228,6 +10315,26 @@ fn vm_host_call<IO: IOManager>(
     }
     HostOp::SetAudioBatchSize { frames_slot } => {
       env.set_audio_batch_size(stack[*frames_slot as usize])?;
+    }
+    HostOp::SetSampleRate { rate_slot } => {
+      let rate = stack[*rate_slot as usize];
+      env.set_sample_rate(rate)?;
+      if let Some((_, slot, _)) = code
+        .globals
+        .iter()
+        .find(|(name, _, _)| &**name == SAMPLE_RATE_VAR)
+      {
+        stack[*slot as usize] = (rate as f32).to_bits();
+        if let Some(index) = code
+          .host_bindings
+          .iter()
+          .position(|binding| &*binding.name == SAMPLE_RATE_VAR)
+          && let Some(flag) = slots_dirty.get_mut(index)
+        {
+          *flag = true;
+        }
+        env.mark_cpu_written(&[SAMPLE_RATE_VAR.into()]);
+      }
     }
     HostOp::SendMidiSysex { data_slot } => {
       let data = match heap_index(stack[*data_slot as usize])

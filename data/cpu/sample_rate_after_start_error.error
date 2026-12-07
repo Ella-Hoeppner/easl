@@ -1,0 +1,5 @@
+`set-sample-rate` was called after `start-audio` or `start-listening`. Call it before either: the audio streams are opened with the settings set when they start
+data/cpu/sample_rate_after_start_error.easl
+10 |   (start-audio tone)
+11 |   (set-sample-rate 96000u))
+       ^^^^^^^^^^^^^^^^^^^^^^^^

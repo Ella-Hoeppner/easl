@@ -14,6 +14,8 @@ pub(crate) mod midi_out;
 pub mod parse;
 pub mod precompiled;
 pub mod render_settings;
+#[cfg(feature = "window")]
+pub(crate) mod resample;
 pub mod thread_sync;
 pub(crate) mod video;
 pub mod vm;

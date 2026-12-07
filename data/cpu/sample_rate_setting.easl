@@ -1,0 +1,17 @@
+; `(sample-rate)` is the output's rate until the program sets its own, and
+; the set rate from then on, through a function too. The devices' rates
+; stay theirs: the output's (8 Hz under the test IO manager), and the
+; input's, 0 when nothing is listening.
+(defn period-samples [seconds: f32]: f32
+  (* seconds (sample-rate)))
+
+@cpu
+(defn main []
+  (print (sample-rate))
+  (print (output-sample-rate))
+  (print (input-sample-rate))
+  (set-sample-rate 96000u)
+  (print (sample-rate))
+  (print (period-samples 0.5))
+  (print (output-sample-rate))
+  (print (input-sample-rate)))

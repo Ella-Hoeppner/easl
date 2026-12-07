@@ -28,8 +28,8 @@ use js_sys::{
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
-  AudioContext, AudioContextState, AudioWorkletNode, AudioWorkletNodeOptions,
-  MessageEvent, MessagePort,
+  AudioContext, AudioContextOptions, AudioContextState, AudioWorkletNode,
+  AudioWorkletNodeOptions, MessageEvent, MessagePort,
 };
 
 /// Name the worklet script registers its processor under.
@@ -123,12 +123,36 @@ pub fn sample_rate() -> Option<f32> {
   OUTPUT.with(|o| o.borrow().as_ref().map(|o| o.context.sample_rate()))
 }
 
+/// Replaces the audio context with one running at `rate`, unless it
+/// already does. Only before the worklet starts: nothing runs in the
+/// context yet.
+fn use_sample_rate(rate: u32) -> Result<(), String> {
+  if sample_rate() == Some(rate as f32) {
+    return Ok(());
+  }
+  let options = AudioContextOptions::new();
+  options.set_sample_rate(rate as f32);
+  let context = AudioContext::new_with_context_options(&options)
+    .map_err(|e| format!("couldn't run audio at {rate} Hz: {e:?}"))?;
+  let previous = OUTPUT.with(|o| {
+    let mut o = o.borrow_mut();
+    std::mem::replace(&mut o.as_mut().unwrap().context, context)
+  });
+  let _ = previous.close();
+  Ok(())
+}
+
 /// Handles a `start-audio` call. The first carries the audio program (its
-/// table already bootstrapped by the call): the worklet is created and told
-/// to start. Later calls switch the running entry when it differs, or
-/// restart the program when its audio code has stopped with a runtime
-/// error.
-pub fn start(entry: &str, source: Option<AudioSource>) -> Result<(), String> {
+/// table already bootstrapped by the call): the worklet is created, in a
+/// new audio context when the program set a rate other than the one
+/// `configure` made (the browser converts it to the device's), and told to
+/// start. Later calls switch the running entry when it differs, or restart
+/// the program when its audio code has stopped with a runtime error.
+pub fn start(
+  entry: &str,
+  source: Option<AudioSource>,
+  sample_rate: Option<u32>,
+) -> Result<(), String> {
   let first = OUTPUT.with(|o| {
     let mut o = o.borrow_mut();
     let Some(output) = o.as_mut() else {
@@ -165,6 +189,9 @@ pub fn start(entry: &str, source: Option<AudioSource>) -> Result<(), String> {
   else {
     return Err("the web runtime only supports bytecode audio".to_string());
   };
+  if let Some(rate) = sample_rate {
+    use_sample_rate(rate)?;
+  }
   let table =
     shared_table.expect("start-audio attaches the shared table to its source");
   let shared_names: Vec<Arc<str>> = program

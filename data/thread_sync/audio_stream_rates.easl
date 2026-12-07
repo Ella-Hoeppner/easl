@@ -1,0 +1,13 @@
+; Audio code reads the devices' rates: the output's (the program's own, 8
+; Hz under the test harness, with no device of its own) and the input's
+; (the program's for input a host supplies). Each sample emits the
+; output's rate in tenths plus the input's in hundredths.
+(defn listen []: f32
+  (+ (* 0.1 (output-sample-rate)) (* 0.01 (input-sample-rate))))
+
+@cpu
+(defn main []
+  (print (output-sample-rate))
+  (print (input-sample-rate))
+  (start-audio listen)
+  (spawn-window (fn [] ())))

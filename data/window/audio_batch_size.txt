@@ -1,4 +1,0 @@
-spawn-window
-start-audio my-audio batch-size 64
-start-audio my-audio batch-size 64
-close-window

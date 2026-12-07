@@ -1525,6 +1525,19 @@ impl BytecodeCompilationState {
       });
       return None;
     }
+    if f_name == "input-sample-rate" || f_name == "output-sample-rate" {
+      let dest = self.take_stack_slot(1);
+      self.push_instruction(Instruction {
+        op: if f_name == "input-sample-rate" {
+          Op::InputSampleRate
+        } else {
+          Op::OutputSampleRate
+        },
+        arg_positions: [0; 3],
+        return_position: dest,
+      });
+      return Some(dest);
+    }
     // `(audio-time period)` (the zero-argument form is rewritten into a
     // var read by `extract_audio_info`).
     if f_name == "audio-time" {
@@ -4452,6 +4465,13 @@ impl TypedExp {
           .compile_to_bytecode(CompilePosition::Value, state)
           .expect("set-audio-batch-size frame count produced no value");
         state.emit_host_op(HostOp::SetAudioBatchSize { frames_slot });
+        Some(None)
+      }
+      "set-sample-rate" => {
+        let rate_slot = args[0]
+          .compile_to_bytecode(CompilePosition::Value, state)
+          .expect("set-sample-rate rate produced no value");
+        state.emit_host_op(HostOp::SetSampleRate { rate_slot });
         Some(None)
       }
       "listenable-sources" => {

@@ -3095,6 +3095,27 @@ fn shader_dispatch_functions() -> Vec<AbstractFunctionSignature> {
       },
       ..Default::default()
     },
+    // Sets the rate the program's audio code runs at, in Hz, in place of
+    // the output device's: `(sample-rate)` reads it from then on. Devices
+    // are opened at it when they support it, and resampled otherwise. Like
+    // `set-audio-batch-size`, a runtime error after `start-audio` or
+    // `start-listening` has run, and main-thread only; carries `Window` so
+    // a statement-position call isn't pruned.
+    AbstractFunctionSignature {
+      name: "set-sample-rate".into(),
+      arg_types: vec![AbstractType::Type(Type::U32).owned()],
+      return_type: AbstractType::Unit,
+      implementation: FunctionImplementationKind::Builtin {
+        effect_type: vec![
+          Effect::Window,
+          Effect::CPUExclusiveFunction("set-sample-rate".into()),
+        ]
+        .into(),
+        target_configuration: FunctionTargetConfiguration::Default,
+        target_specific_emulations: HashSet::new(),
+      },
+      ..Default::default()
+    },
     // Begin real-time audio capture. `start-listening` uses the system
     // default input device (usually the microphone); `start-listening-from`
     // selects a device by name substring (e.g. a line-in / audio jack).
@@ -3275,11 +3296,41 @@ fn shader_dispatch_functions() -> Vec<AbstractFunctionSignature> {
       },
       ..Default::default()
     },
+    // The rate the program's audio code runs at: the output device's,
+    // unless the program set another with `set-sample-rate`.
     AbstractFunctionSignature {
       name: "sample-rate".into(),
       return_type: AbstractType::Type(Type::F32),
       implementation: FunctionImplementationKind::Builtin {
         effect_type: EffectType::empty(),
+        target_configuration: FunctionTargetConfiguration::Default,
+        target_specific_emulations: HashSet::new(),
+      },
+      ..Default::default()
+    },
+    // The rates the audio devices run at: the output device's (the rate it
+    // runs or would run at), and the input device's while the program is
+    // listening (0 when it isn't). Audio at another rate than the
+    // program's is resampled. The VM reads them through its host
+    // (`Op::InputSampleRate`/`OutputSampleRate`), so they have no WGSL or
+    // C form: CPU-exclusive, allowed in audio.
+    AbstractFunctionSignature {
+      name: "input-sample-rate".into(),
+      return_type: AbstractType::Type(Type::F32),
+      implementation: FunctionImplementationKind::Builtin {
+        effect_type: Effect::CPUExclusiveFunction("input-sample-rate".into())
+          .into(),
+        target_configuration: FunctionTargetConfiguration::Default,
+        target_specific_emulations: HashSet::new(),
+      },
+      ..Default::default()
+    },
+    AbstractFunctionSignature {
+      name: "output-sample-rate".into(),
+      return_type: AbstractType::Type(Type::F32),
+      implementation: FunctionImplementationKind::Builtin {
+        effect_type: Effect::CPUExclusiveFunction("output-sample-rate".into())
+          .into(),
         target_configuration: FunctionTargetConfiguration::Default,
         target_specific_emulations: HashSet::new(),
       },

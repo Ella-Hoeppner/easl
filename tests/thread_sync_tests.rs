@@ -1207,6 +1207,17 @@ fn audio_input_missing_channel() {
 // With nothing listening, the input has no channels and its downmix is
 // silence.
 thread_sync_test!(audio_input_not_listening, [Frame, AudioBatch(2)]);
+/// Audio code reads the output's rate and the input's (host-supplied input
+/// runs at the program's rate).
+#[test]
+fn audio_stream_rates() {
+  run_thread_sync_test_with_audio_input(
+    "audio_stream_rates",
+    [Frame, AudioBatch(2)].to_vec(),
+    1,
+    &[0.5, -0.5],
+  );
+}
 thread_sync_test!(
   audio_window_time,
   [

@@ -187,6 +187,7 @@ cpu_test!(multi_value_variants_generic);
 cpu_test!(const_generic_struct_payload);
 cpu_test!(match_payload_snapshot);
 cpu_test!(pure_initializers);
+cpu_test!(sample_rate_setting);
 cpu_test!(nary_mixed_arithmetic);
 cpu_test!(nary_user_overloads);
 cpu_test!(signal_operator_overloads);
@@ -725,6 +726,8 @@ cpu_error_test!(index_error_remove);
 cpu_error_test!(index_error_shared_atomic);
 cpu_error_test!(index_error_vector);
 cpu_error_test!(audio_batch_size_after_start_error);
+cpu_error_test!(sample_rate_after_start_error);
+cpu_error_test!(zero_sample_rate_error);
 cpu_error_test!(midi_out_of_range_error);
 
 /// A program with several `@cpu` entry points precompiles with all of

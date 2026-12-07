@@ -28,6 +28,7 @@ console_error_panic_hook = "0.1"
 version = "0.3"
 features = [
   "AudioContext",
+  "AudioContextOptions",
   "AudioContextState",
   "AudioDestinationNode",
   "AudioNode",

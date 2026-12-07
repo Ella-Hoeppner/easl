@@ -1,0 +1,4 @@
+; A sample rate is above 0 Hz.
+@cpu
+(defn main []
+  (set-sample-rate 0u))

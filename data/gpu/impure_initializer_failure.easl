@@ -1,7 +1,7 @@
 ; Top-level initializers with effects, directly or through the functions
 ; they call: printing, writing a global, reading or writing a file, reading
-; window state or other input, and sending MIDI. A `@local var`'s
-; initializer counts too.
+; window state or other input (the sample rates included), and sending
+; MIDI. A `@local var`'s initializer counts too.
 @local
 (var counter: u32 0u)
 
@@ -32,6 +32,13 @@
 (def clock: f32 (audio-time))
 (def level: f32 (audio-input 0u))
 (def input-channels: u32 (audio-input-channel-count))
+(def rate: f32 (sample-rate))
+
+(defn half-rate []: f32
+  (* 0.5 (sample-rate)))
+
+(def delay: f32 (half-rate))
+(def device-rate: f32 (output-sample-rate))
 
 @local
 (var both: u32 (+ (shout 2u) (next-id)))

@@ -1,0 +1,11 @@
+; The audio streams keep the sample rate they were opened at, so setting
+; it after `start-audio` (or `start-listening`) is an error.
+@audio
+(defn tone []: f32
+  0.)
+
+@cpu
+(defn main []
+  (set-sample-rate 48000u)
+  (start-audio tone)
+  (set-sample-rate 96000u))

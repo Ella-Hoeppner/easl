@@ -494,6 +494,18 @@ error_test!(
     "reads audio input".to_string()
   ),
   CompileErrorKind::ImpureInitializer(
+    "rate".to_string(),
+    "reads the sample rate".to_string()
+  ),
+  CompileErrorKind::ImpureInitializer(
+    "delay".to_string(),
+    "reads the sample rate".to_string()
+  ),
+  CompileErrorKind::ImpureInitializer(
+    "device-rate".to_string(),
+    "reads the sample rate".to_string()
+  ),
+  CompileErrorKind::ImpureInitializer(
     "both".to_string(),
     "prints and writes `counter`".to_string()
   )

@@ -238,19 +238,28 @@ impl IOManager for WebIO {
     crate::audio::sample_rate().unwrap_or(44_100.)
   }
 
+  /// The audio context's rate, which is the program's once it has set one
+  /// (`start` makes a context at it; the browser converts to the device).
+  fn output_sample_rate(&self, settings: AudioStreamSettings) -> f32 {
+    settings
+      .sample_rate
+      .map_or_else(|| self.sample_rate(), |rate| rate as f32)
+  }
+
   fn reset_audio_time(&mut self) {
     crate::audio::reset_time();
   }
 
   /// An audio worklet always renders 128-frame batches, so the batch size
-  /// a program sets doesn't change them.
+  /// a program sets doesn't change them; a rate it sets is the audio
+  /// context's.
   fn start_audio(
     &mut self,
     entry_name: &str,
     source: Option<AudioSource>,
-    _settings: AudioStreamSettings,
+    settings: AudioStreamSettings,
   ) -> Result<(), EvalError> {
-    crate::audio::start(entry_name, source)
+    crate::audio::start(entry_name, source, settings.sample_rate)
       .map_err(|e| UserspaceEvalError::AudioRuntimeError(e).into())
   }
 

@@ -1,0 +1,23 @@
+; A program's sample rate is the audio context's in the browser: the audio
+; thread runs at the rate main set, and the output runs at it too (the
+; browser converts it to the device's).
+(var heard-rate: f32)
+(var heard-output-rate: f32)
+
+(defn tone []: f32
+  (= heard-rate (sample-rate))
+  (= heard-output-rate (output-sample-rate))
+  0.)
+
+@cpu
+(defn main []
+  (set-sample-rate 22050u)
+  (print (sample-rate))
+  (start-audio tone)
+  (spawn-window
+    (fn []
+      (when (> heard-rate 0.)
+        (print heard-rate)
+        (print heard-output-rate)
+        (print (output-sample-rate))
+        (close-window)))))
