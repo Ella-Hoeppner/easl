@@ -1431,7 +1431,7 @@ error_test!(
 
 error_test!(
   var_mutated_after_closed,
-  CompileErrorKind::UseOfMutablyCapturedVariable("x".to_string()),
+  CompileErrorKind::UseOfVariableCapturedByLetClosure("x".to_string()),
   CompileErrorKind::CapturedVariablePassedAsMutableReference("x".to_string())
 );
 
@@ -1442,7 +1442,25 @@ error_test!(
 
 error_test!(
   var_used_after_mutably_closed,
-  CompileErrorKind::UseOfMutablyCapturedVariable("x".to_string()),
+  CompileErrorKind::UseOfVariableCapturedByLetClosure("x".to_string()),
+);
+error_test!(
+  call_scoped_closure_aliasing_failure,
+  CompileErrorKind::CapturedVariableAliasedInCall("count".to_string()),
+  CompileErrorKind::CapturedVariableAliasedInCall("total".to_string()),
+  CompileErrorKind::CaptureAfterMutableCapture("count".to_string()),
+  CompileErrorKind::MutableCaptureAfterCapture("count".to_string())
+);
+error_test!(
+  kept_closure_capture_failure,
+  CompileErrorKind::UseOfMutablyCapturedVariable("count".to_string()),
+  CompileErrorKind::CapturedVariablePassedAsMutableReference(
+    "count".to_string()
+  )
+);
+error_test!(
+  kept_closure_ref_capture_failure,
+  CompileErrorKind::ClosureCapturesMutableRefArg("total".to_string())
 );
 
 error_test!(

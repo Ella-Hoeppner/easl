@@ -826,6 +826,56 @@ impl AbstractFunctionSignature {
     }
     None
   }
+  /// Whether a function value passed as argument `index` is used only
+  /// during the call: the body only calls that parameter, or passes it
+  /// directly to functions that use it only during their calls. A closure
+  /// passed there is done with its captured variables when the call
+  /// returns (see `TypedExp::call_scoped_closures`). A body some pass is
+  /// rewriting counts as keeping it.
+  pub(crate) fn uses_argument_only_during_call(&self, index: usize) -> bool {
+    let FunctionImplementationKind::Composite(implementation) =
+      &self.implementation
+    else {
+      return false;
+    };
+    let Ok(implementation) = implementation.try_read() else {
+      return false;
+    };
+    let ExpKind::Function(arg_names, body) = &implementation.expression.kind
+    else {
+      return false;
+    };
+    arg_names
+      .get(index)
+      .is_some_and(|(param, _)| body.uses_name_only_as_callee(param))
+  }
+  /// Whether this function may write through its argument `index`: a
+  /// builtin taking it by mutable reference may, a composite one when its
+  /// body writes a place rooted at the parameter (`TypedExp::place_writes`,
+  /// following calls up to a bounded `depth`, past which it may).
+  pub(crate) fn may_write_argument(&self, index: usize, depth: usize) -> bool {
+    const MAX_DEPTH: usize = 64;
+    let FunctionImplementationKind::Composite(implementation) =
+      &self.implementation
+    else {
+      return true;
+    };
+    if depth > MAX_DEPTH {
+      return true;
+    }
+    let Ok(implementation) = implementation.try_read() else {
+      return true;
+    };
+    let ExpKind::Function(arg_names, body) = &implementation.expression.kind
+    else {
+      return true;
+    };
+    arg_names.get(index).is_none_or(|(param, _)| {
+      body
+        .place_writes(param, depth)
+        .is_none_or(|fields| !fields.is_empty())
+    })
+  }
   pub(crate) fn has_uninlined_higher_order_arguments(&self) -> bool {
     self.arg_types.iter().any(|(t, _)| {
       if let AbstractType::Type(Type::Function(f)) = t

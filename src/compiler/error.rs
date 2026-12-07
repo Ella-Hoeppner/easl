@@ -276,10 +276,11 @@ pub enum CompileErrorKind {
   )]
   AliasedRefArgs(String),
   #[error(
-    "a closure may not capture the mutable reference argument `{0}` — \
-     mutations through a captured reference would not be visible to the \
-     caller; capture the value directly, or take the mutable state as an \
-     explicit @ref argument of the called function"
+    "a closure may not capture the mutable reference argument `{0}` unless \
+     it's written directly as an argument of a call (a statement of its \
+     own) to a function, not a builtin, that only calls it during the \
+     call: any other closure would change its own copy of `{0}`, which \
+     the caller would never see"
   )]
   ClosureCapturesMutableRefArg(String),
   #[error(
@@ -847,6 +848,21 @@ pub enum CompileErrorKind {
     used directly"
   )]
   UseOfMutablyCapturedVariable(String),
+  #[error(
+    "Variable `{0}` is changed by a closure bound with `let`, which keeps \
+     its own copy of it, so `{0}` can't be used directly while that closure \
+     is around. Writing the closure directly as an argument of the call \
+     that uses it (a statement of its own, calling a function rather than \
+     a builtin), rather than binding it with `let`, gives its changes back \
+     to `{0}` once the call returns"
+  )]
+  UseOfVariableCapturedByLetClosure(String),
+  #[error(
+    "`{0}` is captured by a closure passed to this call and passed to the \
+     call by reference too, so the closure and the call would each work \
+     on their own copy of it. Pass it one way or the other"
+  )]
+  CapturedVariableAliasedInCall(String),
 }
 
 impl CompileErrorKind {

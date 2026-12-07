@@ -21,7 +21,7 @@ use crate::{
   compiler::{
     annotation::{Annotation, AnnotationKind, extract_annotation},
     builtins::{
-      ASSIGNMENT_OPS, INFIX_OPS, assignment_function,
+      ASSIGNMENT_OPS, ATOMIC_MUTATION_OPS, INFIX_OPS, assignment_function,
       builtin_vec_constructor_type, get_builtin_struct,
       is_builtin_mat_constructor_type, rename_builtin_fn,
       short_circuit_deciding_value,
@@ -793,37 +793,62 @@ impl TypedExp {
       })
       .unwrap();
   }
+  /// Binds each non-place argument passed to a mutable-reference
+  /// parameter of a composite function (a closure's scope, mostly) to a
+  /// variable made just before the statement needing it, so it's evaluated
+  /// exactly where the argument was: after earlier statements, and once per
+  /// loop iteration or `match` arm that reaches it. A closure's scope gets
+  /// its writes copied back into the variables it captured right after
+  /// that statement (`closure_scope_copy_backs`): the capture checks let a
+  /// closure written directly as a statement's call argument mutate its
+  /// captures (`call_scoped_closures`). Returns what's left for the
+  /// enclosing statement: bindings to make before it, copy-backs to run
+  /// after it.
   pub(crate) fn extract_non_bound_mutable_references(
     &mut self,
     names: &RwLock<NameContext>,
-  ) -> Vec<(Arc<str>, SourceTrace, VariableKind, TypedExp)> {
-    // Each binding is made just before the statement needing it, so it's
-    // evaluated exactly where the argument was: after earlier statements,
-    // and once per loop iteration or `match` arm that reaches it.
-    let bind_locally = |exp: &mut TypedExp| {
-      let pending = exp.extract_non_bound_mutable_references(names);
-      if !pending.is_empty() {
-        take(exp, |exp| let_around(pending, exp));
-      }
+  ) -> LiftedArguments {
+    let bind_locally = |exp: &mut TypedExp, value_used: bool| {
+      let lifted = exp.extract_non_bound_mutable_references(names);
+      exp.bind_lifted_arguments(lifted, value_used, names);
     };
-    let mut pending = vec![];
+    let mut pending = LiftedArguments::default();
     self
       .walk_mut(&mut |node: &mut TypedExp| -> Result<bool, Never> {
         match &mut node.kind {
           ExpKind::Let(bindings, body) => {
             let mut new_bindings = Vec::with_capacity(bindings.len());
-            for (name, st, kind, mut value) in bindings.drain(..) {
-              new_bindings
-                .extend(value.extract_non_bound_mutable_references(names));
+            let mut remaining = std::mem::take(bindings).into_iter();
+            while let Some((name, st, kind, mut value)) = remaining.next() {
+              let lifted = value.extract_non_bound_mutable_references(names);
+              new_bindings.extend(lifted.bindings);
               new_bindings.push((name, st, kind, value));
+              if !lifted.copy_backs.is_empty() {
+                // The copy-backs run right after this binding, before the
+                // rest.
+                let rest: Vec<_> = remaining.by_ref().collect();
+                take(&mut **body, |body| {
+                  let data = body.data.clone();
+                  let b = ExpBuilder::at(&body.source_trace);
+                  let rest = if rest.is_empty() {
+                    body
+                  } else {
+                    let_around(rest, body)
+                  };
+                  let mut statements = lifted.copy_backs;
+                  statements.push(rest);
+                  b.with_data(ExpKind::Block(statements), data)
+                });
+              }
             }
             *bindings = new_bindings;
-            bind_locally(body);
+            bind_locally(body, true);
             return Ok(false);
           }
           ExpKind::Block(statements) => {
-            for statement in statements.iter_mut() {
-              bind_locally(statement);
+            let last = statements.len().saturating_sub(1);
+            for (i, statement) in statements.iter_mut().enumerate() {
+              bind_locally(statement, i == last);
             }
             return Ok(false);
           }
@@ -831,7 +856,7 @@ impl TypedExp {
             pending
               .extend(scrutinee.extract_non_bound_mutable_references(names));
             for (_, arm) in arms.iter_mut() {
-              bind_locally(arm);
+              bind_locally(arm, true);
             }
             return Ok(false);
           }
@@ -851,9 +876,9 @@ impl TypedExp {
                 .extract_non_bound_mutable_references(names),
             );
             if let Some(update) = update_expression {
-              bind_locally(update);
+              bind_locally(update, false);
             }
-            bind_locally(body_expression);
+            bind_locally(body_expression, false);
             return Ok(false);
           }
           ExpKind::WhileLoop {
@@ -863,11 +888,11 @@ impl TypedExp {
             pending.extend(
               condition_expression.extract_non_bound_mutable_references(names),
             );
-            bind_locally(body_expression);
+            bind_locally(body_expression, false);
             return Ok(false);
           }
           ExpKind::Function(_, body) => {
-            bind_locally(body);
+            bind_locally(body, true);
             return Ok(false);
           }
           _ => {}
@@ -911,7 +936,10 @@ impl TypedExp {
             .with_data(ExpKind::Name(gensym.clone()), old_arg.data.clone());
           let mut value = old_arg;
           pending.extend(value.extract_non_bound_mutable_references(names));
-          pending.push((
+          pending
+            .copy_backs
+            .extend(value.closure_scope_copy_backs(&gensym));
+          pending.bindings.push((
             gensym,
             value.source_trace.clone(),
             VariableKind::Var,
@@ -922,6 +950,286 @@ impl TypedExp {
       })
       .unwrap();
     pending
+  }
+  /// Wraps this statement in what `extract_non_bound_mutable_references`
+  /// lifted out of it: its bindings before it, its copy-backs after it
+  /// (before the `return`, for a `return`), yielding its value when
+  /// `value_used`.
+  pub(crate) fn bind_lifted_arguments(
+    &mut self,
+    lifted: LiftedArguments,
+    value_used: bool,
+    names: &RwLock<NameContext>,
+  ) {
+    let LiftedArguments {
+      bindings,
+      copy_backs,
+    } = lifted;
+    if bindings.is_empty() && copy_backs.is_empty() {
+      return;
+    }
+    take(self, |exp| {
+      let exp = if copy_backs.is_empty() {
+        exp
+      } else {
+        let b = ExpBuilder::at(&exp.source_trace);
+        let result = names.write().unwrap().gensym("statement_value");
+        match exp.kind {
+          ExpKind::Return(value) if value.data.unwrap_known() == Type::Unit => {
+            let mut statements = vec![*value];
+            statements.extend(copy_backs);
+            statements
+              .push(b.with_data(ExpKind::Return(Box::new(b.unit())), exp.data));
+            b.block(statements)
+          }
+          ExpKind::Return(value) => {
+            // `then_run` ends with the value; return it from there.
+            b.then_run(*value, result, copy_backs).returning(exp.data)
+          }
+          kind if value_used => {
+            b.then_run(Exp { kind, ..exp }, result, copy_backs)
+          }
+          kind => {
+            let mut statements = vec![Exp { kind, ..exp }];
+            statements.extend(copy_backs);
+            b.block(statements)
+          }
+        }
+      };
+      if bindings.is_empty() {
+        exp
+      } else {
+        let_around(bindings, exp)
+      }
+    });
+  }
+  /// This expression with its final value returned: `(return v)` in place
+  /// of the value `v` ending it, through `let`s and blocks. `data` is the
+  /// `return`'s.
+  fn returning(self, data: ExpTypeInfo) -> TypedExp {
+    let Exp {
+      kind,
+      data: own_data,
+      source_trace,
+    } = self;
+    match kind {
+      ExpKind::Let(bindings, body) => Exp {
+        kind: ExpKind::Let(bindings, Box::new(body.returning(data.clone()))),
+        data,
+        source_trace,
+      },
+      ExpKind::Block(mut statements) => {
+        if let Some(last) = statements.pop() {
+          statements.push(last.returning(data.clone()));
+        }
+        Exp {
+          kind: ExpKind::Block(statements),
+          data,
+          source_trace,
+        }
+      }
+      kind => Exp {
+        kind: ExpKind::Return(Box::new(Exp {
+          kind,
+          data: own_data,
+          source_trace: source_trace.clone(),
+        })),
+        data,
+        source_trace,
+      },
+    }
+  }
+  /// When this is a closure's scope construction (`(scope_struct captures...)`
+  /// typed as the closure), the copy-backs giving the closure's writes back
+  /// to what it captured once it's done, its scope held in `scope_arg`: one
+  /// `(= capture scope_arg.field)` per captured place the closure may write.
+  fn closure_scope_copy_backs(&self, scope_arg: &Arc<str>) -> Vec<TypedExp> {
+    let Some(written) = self.closure_scope_fields_written() else {
+      return vec![];
+    };
+    let (Application(_, captures), Some(scope), Some(scope_type)) = (
+      &self.kind,
+      self.closure_signature().and_then(|s| s.closure_scope()),
+      self.data.with_known(|t| t.closure_data_type()),
+    ) else {
+      return vec![];
+    };
+    let b = ExpBuilder::at(&self.source_trace);
+    scope
+      .fields
+      .iter()
+      .zip(captures.iter())
+      .filter(|(field, capture)| {
+        written.as_ref().is_none_or(|w| w.contains(&field.name))
+          && capture.name_or_inner_accessed_name().is_some()
+      })
+      .map(|(field, capture)| {
+        let t = capture.data.unwrap_known();
+        b.assign(
+          capture.clone(),
+          b.field(b.name(scope_arg, &scope_type), &field.name, t),
+        )
+      })
+      .collect()
+  }
+  /// The function type of a closure's scope construction.
+  fn closure_signature(&self) -> Option<FunctionSignature> {
+    let Application(constructor, _) = &self.kind else {
+      return None;
+    };
+    let constructs_struct = constructor.data.with_dereferenced(|state| {
+      matches!(state, TypeState::Known(Type::Function(f))
+      if f.abstract_ancestor.as_ref().is_some_and(|a| matches!(
+        a.read().unwrap().implementation,
+        FunctionImplementationKind::StructConstructor
+      )))
+    });
+    if !constructs_struct {
+      return None;
+    }
+    self.data.with_dereferenced(|state| match state {
+      TypeState::Known(Type::Function(f)) if f.closure_scope().is_some() => {
+        Some((**f).clone())
+      }
+      _ => None,
+    })
+  }
+  /// When this is a closure's scope construction, the fields of the scope
+  /// the closure may write: `None` inside when it may write any.
+  fn closure_scope_fields_written(&self) -> Option<Option<HashSet<Arc<str>>>> {
+    let signature = self.closure_signature()?;
+    let closure = signature.abstract_ancestor?;
+    let closure = closure.read().unwrap();
+    let FunctionImplementationKind::Composite(implementation) =
+      &closure.implementation
+    else {
+      return Some(None);
+    };
+    let Ok(implementation) = implementation.try_read() else {
+      return Some(None);
+    };
+    let ExpKind::Function(arg_names, body) = &implementation.expression.kind
+    else {
+      return Some(None);
+    };
+    let Some((scope, _)) = arg_names.last() else {
+      return Some(None);
+    };
+    Some(body.place_writes(scope, 0))
+  }
+  /// The fields of the variable `root` (a parameter, mostly a closure's
+  /// scope) this body may write, `None` when it may write the whole
+  /// variable: places rooted at it assigned to, passed by mutable reference
+  /// to a builtin or to a function that may write through that parameter,
+  /// or captured by a closure that may write its own copy (copied back
+  /// here). `depth` bounds the calls followed; past it, every call writes.
+  pub(crate) fn place_writes(
+    &self,
+    root: &Arc<str>,
+    depth: usize,
+  ) -> Option<HashSet<Arc<str>>> {
+    let mut fields = HashSet::new();
+    let mut whole = false;
+    let mut written = |place: &TypedExp| match place.scope_field(root) {
+      Some(Some(field)) => {
+        fields.insert(field);
+      }
+      Some(None) => whole = true,
+      None => {}
+    };
+    self
+      .walk(&mut |exp| {
+        let Application(f, args) = &exp.kind else {
+          return Ok::<bool, Never>(true);
+        };
+        if let Name(callee) = &f.kind
+          && (ASSIGNMENT_OPS.contains(&**callee)
+            || ATOMIC_MUTATION_OPS.contains(&**callee))
+          && let Some(target) = args.first()
+        {
+          written(target);
+        }
+        let Some(signature) = f.data.with_dereferenced(|state| match state {
+          TypeState::Known(Type::Function(signature)) => {
+            Some((**signature).clone())
+          }
+          _ => None,
+        }) else {
+          return Ok(true);
+        };
+        let callee = signature.abstract_ancestor.clone();
+        for (i, ((param, _), arg)) in
+          signature.args.iter().zip(args.iter()).enumerate()
+        {
+          // The callee's own declaration says how it takes the argument:
+          // a call's view of it can be less precise.
+          let ownership = callee
+            .as_ref()
+            .and_then(|c| c.read().unwrap().arg_types.get(i).map(|(_, o)| *o))
+            .unwrap_or(param.var_type.ownership);
+          if !matches!(
+            ownership,
+            Ownership::MutableReference
+              | Ownership::Pointer(_, RefMutability::Mutable)
+          ) {
+            continue;
+          }
+          match arg.closure_scope_fields_written() {
+            // A closure's scope passed in: its captures it may write.
+            Some(nested) => {
+              let Application(_, captures) = &arg.kind else {
+                continue;
+              };
+              let nested_scope =
+                arg.closure_signature().and_then(|s| s.closure_scope());
+              for (j, capture) in captures.iter().enumerate() {
+                let field = nested_scope
+                  .as_ref()
+                  .and_then(|s| s.fields.get(j))
+                  .map(|f| f.name.clone());
+                if nested
+                  .as_ref()
+                  .is_none_or(|w| field.is_none_or(|f| w.contains(&f)))
+                {
+                  written(capture);
+                }
+              }
+            }
+            None => {
+              if callee.as_ref().is_none_or(|callee| {
+                callee.read().unwrap().may_write_argument(i, depth + 1)
+              }) {
+                written(arg);
+              }
+            }
+          }
+        }
+        Ok(true)
+      })
+      .unwrap();
+    (!whole).then_some(fields)
+  }
+  /// When this place (a name, with field accesses and indexing) is rooted at
+  /// `scope`: the field of it the place is in, or `None` inside for the
+  /// whole scope.
+  fn scope_field(&self, scope: &Arc<str>) -> Option<Option<Arc<str>>> {
+    match &self.kind {
+      Name(name) => (name == scope).then_some(None),
+      Access(Accessor::Field(field), inner) if matches!(&inner.kind, Name(name) if name == scope) => {
+        Some(Some(field.clone()))
+      }
+      Access(_, inner) => inner.scope_field(scope),
+      Application(f, _)
+        if f.data.with_dereferenced(|state| {
+          matches!(state, TypeState::Known(Type::Array(..)))
+            || matches!(state, TypeState::Known(t @ Type::Struct(_))
+              if t.is_vector() || t.is_matrix())
+        }) =>
+      {
+        f.scope_field(scope)
+      }
+      _ => None,
+    }
   }
 
   pub(crate) fn function_from_body_tree(
@@ -1852,9 +2160,9 @@ impl TypedExp {
       _ => false,
     })
   }
-  pub fn walk<E>(
-    &self,
-    prewalk_handler: &mut impl FnMut(&Self) -> Result<bool, E>,
+  pub fn walk<'a, E>(
+    &'a self,
+    prewalk_handler: &mut impl FnMut(&'a Self) -> Result<bool, E>,
   ) -> Result<(), E> {
     if prewalk_handler(self)? {
       match &self.kind {
@@ -5978,16 +6286,197 @@ impl TypedExp {
       .unwrap();
     written
   }
+  /// Whether `name` (a function-typed parameter) is only called here, or
+  /// passed directly to functions that use it only during their calls —
+  /// never bound, stored, returned, captured by a closure, or handed to a
+  /// builtin.
+  pub(crate) fn uses_name_only_as_callee(&self, name: &Arc<str>) -> bool {
+    let names_it = |e: &TypedExp| matches!(&e.kind, Name(n) if n == name);
+    let mut allowed: HashSet<*const TypedExp> = HashSet::new();
+    self
+      .walk(&mut |exp| {
+        match &exp.kind {
+          Function(..) => {
+            return if exp.any_subexpression(names_it) {
+              Err(())
+            } else {
+              Ok(false)
+            };
+          }
+          Application(f, args) => {
+            if names_it(f) {
+              allowed.insert(&**f);
+            }
+            let callee = f.data.with_dereferenced(|state| match state {
+              TypeState::Known(Type::Function(signature)) => {
+                signature.abstract_ancestor.clone()
+              }
+              _ => None,
+            });
+            for (i, arg) in args.iter().enumerate() {
+              if names_it(arg)
+                && callee.as_ref().is_some_and(|callee| {
+                  callee
+                    .try_read()
+                    .is_ok_and(|c| c.uses_argument_only_during_call(i))
+                })
+              {
+                allowed.insert(arg);
+              }
+            }
+          }
+          Name(_) if names_it(exp) && !allowed.contains(&(exp as *const _)) => {
+            return Err(());
+          }
+          _ => {}
+        }
+        Ok(true)
+      })
+      .is_ok()
+  }
+  /// The expressions in statement position here: a block's statements, a
+  /// `let`'s values and body, a function's, `match` arm's, or loop's body, a
+  /// `for` update, and a `return`'s value. Code after one runs only once
+  /// it's done.
+  fn statements(&self) -> Vec<&TypedExp> {
+    let mut statements = vec![];
+    self
+      .walk(&mut |exp| {
+        match &exp.kind {
+          Block(exps) => statements.extend(exps.iter()),
+          Let(bindings, body) => {
+            statements.extend(bindings.iter().map(|(_, _, _, value)| value));
+            statements.push(&**body);
+          }
+          Function(_, body) => statements.push(&**body),
+          Match(_, arms) => statements.extend(arms.iter().map(|(_, arm)| arm)),
+          ForLoop {
+            update_expression,
+            body_expression,
+            ..
+          } => {
+            statements.extend(update_expression.as_deref());
+            statements.push(&**body_expression);
+          }
+          WhileLoop {
+            body_expression, ..
+          } => statements.push(&**body_expression),
+          Return(value) => statements.push(&**value),
+          _ => {}
+        }
+        Ok::<bool, Never>(true)
+      })
+      .unwrap();
+    statements
+  }
+  /// The closures here that are done with their captured variables once
+  /// one statement is: each written directly as an argument of a call in
+  /// statement position, to a parameter the callee uses only during the
+  /// call (`AbstractFunctionSignature::uses_argument_only_during_call`).
+  /// Such a closure may write its captured variables, `@var @ref`
+  /// parameters included: its writes are copied back right after the
+  /// statement (`extract_non_bound_mutable_references`), so the variables
+  /// are usable again from then on.
+  pub(crate) fn call_scoped_closures(&self) -> HashSet<*const TypedExp> {
+    let mut closures = HashSet::new();
+    for statement in self.statements() {
+      let Application(f, args) = &statement.kind else {
+        continue;
+      };
+      let Some(callee) = f.data.with_dereferenced(|state| match state {
+        TypeState::Known(Type::Function(signature)) => {
+          signature.abstract_ancestor.clone()
+        }
+        _ => None,
+      }) else {
+        continue;
+      };
+      let Ok(callee) = callee.try_read() else {
+        continue;
+      };
+      for (i, arg) in args.iter().enumerate() {
+        if matches!(arg.kind, Function(..))
+          && callee.uses_argument_only_during_call(i)
+        {
+          closures.insert(arg as *const TypedExp);
+        }
+      }
+    }
+    closures
+  }
+  /// The variables a closure (a `Function` expression) captures: those it
+  /// reads, and those it writes.
+  fn captured_variable_uses(&self) -> (HashSet<Arc<str>>, HashSet<Arc<str>>) {
+    let Function(_, body) = &self.kind else {
+      return (HashSet::new(), HashSet::new());
+    };
+    let real_writes = body.written_vars_besides_stored_function_calls();
+    let mut read_vars = HashSet::new();
+    let mut written_vars = HashSet::new();
+    for effect in self.effects().0.iter() {
+      match effect {
+        Effect::ReadsVar(var) | Effect::ReadsArrayLength(var) => {
+          read_vars.insert(var.clone());
+        }
+        Effect::ModifiesLocalVar(var) if real_writes.contains(var) => {
+          written_vars.insert(var.clone());
+        }
+        // a stored-function call's by-reference argument is still a read
+        // of the variable
+        Effect::ModifiesLocalVar(var) => {
+          read_vars.insert(var.clone());
+        }
+        _ => {}
+      }
+    }
+    for var in written_vars.iter() {
+      read_vars.remove(var);
+    }
+    (read_vars, written_vars)
+  }
+  /// The closures here that are done with their captured variables once
+  /// their statement is (`call_scoped_closures`), and those bound by a
+  /// `let`.
+  pub(crate) fn closure_sites(&self) -> ClosureSites {
+    let mut let_bound = HashSet::new();
+    self
+      .walk(&mut |exp| {
+        if let Let(bindings, _) = &exp.kind {
+          for (_, _, _, value) in bindings.iter() {
+            if matches!(value.kind, Function(..)) {
+              let_bound.insert(value as *const TypedExp);
+            }
+          }
+        }
+        Ok::<bool, Never>(true)
+      })
+      .unwrap();
+    ClosureSites {
+      call_scoped: self.call_scoped_closures(),
+      let_bound,
+    }
+  }
+  /// Rejects uses of variables that would see the difference between a
+  /// closure's captured copy and the variable itself. A closure holds a copy
+  /// of each variable it captures, so once a closure writes its copy, the
+  /// variable can't be used directly (a closure capturing it is still in
+  /// use), captured by another closure, or passed by mutable reference. A
+  /// call-scoped closure (`call_scoped_closures`) is done when its
+  /// statement is, which copies its writes back, so its captures last only
+  /// for its call: there, the call's other closures can't capture what it
+  /// writes, nor can the call take it by reference. `sites` are the whole
+  /// function's (`closure_sites`).
   pub(crate) fn catch_duplicate_closures_capturing_mutable_variables(
     &mut self,
     program: &Program,
+    sites: &ClosureSites,
     errors: &mut ErrorLog,
   ) {
     #[derive(PartialEq, Clone, Copy, Debug)]
     enum VarUsageState {
       Uncaptured,
       Captured,
-      CapturedMutably,
+      CapturedMutably { let_bound: bool },
     }
     use VarUsageState::*;
     let mut var_usages: HashMap<Arc<str>, VarUsageState> = HashMap::new();
@@ -6003,61 +6492,45 @@ impl TypedExp {
           for name in usages_to_delete {
             var_usages.remove(&name);
           }
-          let e = match &exp.kind {
-            ExpKind::Function(..) => exp.effects(),
-            _ => EffectType::empty(),
+          let address = &*exp as *const TypedExp;
+          let captures = match &exp.kind {
+            ExpKind::Function(..) => exp.captured_variable_uses(),
+            _ => (HashSet::new(), HashSet::new()),
           };
           match &mut exp.kind {
             ExpKind::Function(_, body) => {
-              let real_writes =
-                body.written_vars_besides_stored_function_calls();
-              let mut read_vars = HashSet::new();
-              let mut written_vars = HashSet::new();
-              for e in e.0.iter() {
-                match e {
-                  Effect::ReadsVar(var) | Effect::ReadsArrayLength(var) => {
-                    read_vars.insert(var);
-                  }
-                  Effect::ModifiesLocalVar(var)
-                    if real_writes.contains(var) =>
-                  {
-                    written_vars.insert(var);
-                  }
-                  // a stored-function call's by-reference argument is
-                  // still a read of the variable
-                  Effect::ModifiesLocalVar(var) => {
-                    read_vars.insert(var);
-                  }
-                  _ => {}
-                }
-              }
+              let (read_vars, written_vars) = captures;
+              // A call-scoped closure's captures end with its call.
+              let lasting = !sites.call_scoped.contains(&address);
+              let let_bound = sites.let_bound.contains(&address);
               for var in written_vars {
-                read_vars.remove(var);
-                if var_usages.get(var).cloned().unwrap_or(Uncaptured)
+                if var_usages.get(&var).cloned().unwrap_or(Uncaptured)
                   != Uncaptured
                 {
                   errors.log(CompileError::new(
                     MutableCaptureAfterCapture(var.to_string()),
                     exp.source_trace.clone(),
                   ));
-                } else {
-                  var_usages.insert(var.clone(), CapturedMutably);
+                } else if lasting {
+                  var_usages.insert(var, CapturedMutably { let_bound });
                 }
               }
               for var in read_vars {
-                if var_usages.get(var).cloned().unwrap_or(Uncaptured)
-                  == CapturedMutably
-                {
-                  errors.log(CompileError::new(
-                    CaptureAfterMutableCapture(var.to_string()),
-                    exp.source_trace.clone(),
-                  ));
-                } else {
-                  var_usages.insert(var.clone(), Captured);
+                match var_usages.get(&var).cloned().unwrap_or(Uncaptured) {
+                  CapturedMutably { .. } => {
+                    errors.log(CompileError::new(
+                      CaptureAfterMutableCapture(var.to_string()),
+                      exp.source_trace.clone(),
+                    ));
+                  }
+                  _ if lasting => {
+                    var_usages.insert(var, Captured);
+                  }
+                  _ => {}
                 }
               }
               body.catch_duplicate_closures_capturing_mutable_variables(
-                program, errors,
+                program, sites, errors,
               );
               return Ok(false);
             }
@@ -6071,7 +6544,7 @@ impl TypedExp {
                 for (i, (arg, _)) in f.args.iter().enumerate() {
                   if arg.var_type.ownership == Ownership::MutableReference {
                     if let Some(name) = args[i].name_or_inner_accessed_name()
-                      && let Some(Captured | CapturedMutably) =
+                      && let Some(Captured | CapturedMutably { .. }) =
                         var_usages.get(name)
                     {
                       errors.log(CompileError::new(
@@ -6083,12 +6556,24 @@ impl TypedExp {
                     }
                   }
                 }
+                check_call_scoped_closure_arguments(
+                  &f,
+                  args,
+                  &sites.call_scoped,
+                  &|var| ctx.variables.get(var).is_some(),
+                  errors,
+                );
               }
             }
             ExpKind::Name(name) => {
-              if var_usages.get(name) == Some(&CapturedMutably) {
+              if let Some(CapturedMutably { let_bound }) = var_usages.get(name)
+              {
                 errors.log(CompileError::new(
-                  UseOfMutablyCapturedVariable(name.to_string()),
+                  if *let_bound {
+                    UseOfVariableCapturedByLetClosure(name.to_string())
+                  } else {
+                    UseOfMutablyCapturedVariable(name.to_string())
+                  },
                   exp.source_trace.clone(),
                 ));
               }
@@ -7461,5 +7946,101 @@ impl DeshadowScope {
   /// The name the binding in scope for `name` was given, if it was renamed.
   fn current_name(&self, name: &Arc<str>) -> Option<Arc<str>> {
     self.renames.get(name)?.last().cloned()
+  }
+}
+
+/// Where a function's closures are, for the capture checks
+/// (`TypedExp::closure_sites`): the call-scoped ones, and those bound by a
+/// `let`.
+pub(crate) struct ClosureSites {
+  pub(crate) call_scoped: HashSet<*const TypedExp>,
+  pub(crate) let_bound: HashSet<*const TypedExp>,
+}
+
+/// Checks a call's call-scoped closure arguments (`call_scoped`) against
+/// each other and the call's other arguments. While the call runs, each
+/// closure works on its own copy of what it captures, copied back after
+/// the call, so a variable one of them writes can't be captured by
+/// another, nor passed to the call by reference, and one any of them
+/// captures can't be passed by mutable reference: the call would see two
+/// copies of it. `is_local` tells local variables, the only ones captured,
+/// from globals.
+fn check_call_scoped_closure_arguments(
+  callee: &FunctionSignature,
+  args: &[TypedExp],
+  call_scoped: &HashSet<*const TypedExp>,
+  is_local: &dyn Fn(&Arc<str>) -> bool,
+  errors: &mut ErrorLog,
+) {
+  let closures: Vec<(&TypedExp, HashSet<Arc<str>>, HashSet<Arc<str>>)> = args
+    .iter()
+    .filter(|arg| call_scoped.contains(&(*arg as *const TypedExp)))
+    .map(|arg| {
+      let (read, written) = arg.captured_variable_uses();
+      let local = |vars: HashSet<Arc<str>>| {
+        vars.into_iter().filter(|var| is_local(var)).collect()
+      };
+      (arg, local(read), local(written))
+    })
+    .collect();
+  if closures.is_empty() {
+    return;
+  }
+  for (i, (_, read, written)) in closures.iter().enumerate() {
+    for (other, other_read, other_written) in closures.iter().skip(i + 1) {
+      for var in written.intersection(other_written) {
+        errors.log(CompileError::new(
+          MutableCaptureAfterCapture(var.to_string()),
+          other.source_trace.clone(),
+        ));
+      }
+      for var in written.intersection(other_read) {
+        errors.log(CompileError::new(
+          CaptureAfterMutableCapture(var.to_string()),
+          other.source_trace.clone(),
+        ));
+      }
+      for var in read.intersection(other_written) {
+        errors.log(CompileError::new(
+          MutableCaptureAfterCapture(var.to_string()),
+          other.source_trace.clone(),
+        ));
+      }
+    }
+  }
+  for ((param, _), arg) in callee.args.iter().zip(args.iter()) {
+    let ownership = param.var_type.ownership;
+    if ownership == Ownership::Owned {
+      continue;
+    }
+    let Some(name) = arg.name_or_inner_accessed_name() else {
+      continue;
+    };
+    let aliased = closures.iter().any(|(_, read, written)| {
+      written.contains(name)
+        || (ownership == Ownership::MutableReference && read.contains(name))
+    });
+    if aliased {
+      errors.log(CompileError::new(
+        CapturedVariableAliasedInCall(name.to_string()),
+        arg.source_trace.clone(),
+      ));
+    }
+  }
+}
+
+/// What `TypedExp::extract_non_bound_mutable_references` lifts out of an
+/// expression for its enclosing statement: bindings to make before it, and
+/// copy-backs to run after it.
+#[derive(Default)]
+pub(crate) struct LiftedArguments {
+  pub(crate) bindings: Vec<(Arc<str>, SourceTrace, VariableKind, TypedExp)>,
+  pub(crate) copy_backs: Vec<TypedExp>,
+}
+
+impl LiftedArguments {
+  fn extend(&mut self, other: LiftedArguments) {
+    self.bindings.extend(other.bindings);
+    self.copy_backs.extend(other.copy_backs);
   }
 }

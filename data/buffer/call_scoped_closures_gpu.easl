@@ -1,0 +1,41 @@
+; Closures passed directly to functions that only call them give their
+; writes back to what they captured in shader code too: locals, a fixed
+; array's elements, and a `@var @ref` parameter.
+(var out: [4: u32])
+
+(defn twice [f: (Fn [] ())]
+  (f)
+  (f))
+
+(defn apply-n [n: u32 f: (Fn [u32] ())]
+  (for [i 0u (< i n) (+= i 1u)]
+    (f i)))
+
+(defn bump-twice [@var @ref total: u32]
+  (twice (fn [] (+= total 1u))))
+
+(defn sum-with [f: (Fn [u32] u32)]: u32
+  (+ (f 1u) (f 2u)))
+
+@compute
+@{workgroup-size 1}
+(defn run []
+  (let [@var count 0u
+        @var squares [0u 0u 0u]]
+    (twice (fn [] (+= count 1u)))
+    (bump-twice count)
+    (apply-n 3u (fn [i] (= (squares i) (* i i))))
+    (let [total (sum-with (fn [x]
+                            (+= count 10u)
+                            x))]
+      (= (out 0u) count)
+      (= (out 1u) total)
+      (= (out 2u) (squares 2u))
+      (= (out 3u) (+ (squares 1u) (squares 0u))))))
+
+@cpu
+(defn main []
+  (spawn-window (fn []
+                  (dispatch-compute-shader run (vec3u 1u))
+                  (print out)
+                  (close-window))))

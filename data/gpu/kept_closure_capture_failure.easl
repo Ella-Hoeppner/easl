@@ -1,0 +1,11 @@
+; A closure the callee keeps (here, returns) isn't done with what it
+; captured when the call returns, so a variable it writes stays unusable.
+(defn keep [f: (Fn [] ())]: (Fn [] ())
+  f)
+
+@compute
+@{workgroup-size 1}
+(defn run []
+  (let [@var count 0u]
+    (keep (fn [] (+= count 1u)))
+    (+= count 1u)))

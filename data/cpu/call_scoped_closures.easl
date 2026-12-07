@@ -1,0 +1,85 @@
+; A closure written directly as an argument of a call that's a statement of
+; its own, to a function that only calls it (or passes it on to one that
+; does), gives its writes back to the variables it captured once the call
+; returns: they're usable right after, `@var @ref` parameters included.
+(struct Counter
+  hits: u32
+  misses: u32)
+
+(defn twice [f: (Fn [] ())]
+  (f)
+  (f))
+
+(defn twice-twice [f: (Fn [] ())]
+  (twice f)
+  (twice f))
+
+(defn apply-n [n: u32 f: (Fn [u32] ())]
+  (for [i 0u (< i n) (+= i 1u)]
+    (f i)))
+
+(defn sum-with [f: (Fn [u32] u32)]: u32
+  (+ (f 1u) (f 2u)))
+
+(defn bump-twice [@var @ref total: u32]
+  (twice (fn [] (+= total 1u))))
+
+(defn push-each [@var @ref items: [u32] n: u32]
+  (apply-n n (fn [i] (= items (push items i)))))
+
+(defn scale-all [@var @ref values: [4: f32] factor: f32]
+  (apply-n 4u (fn [i] (*= (values i) factor))))
+
+(defn counted-sum [@var @ref calls: u32]: u32
+  (sum-with (fn [x]
+              (+= calls 1u)
+              (* x 10u))))
+
+(defn early-sum [@var @ref calls: u32 stop: bool]: u32
+  (when stop
+    (return (sum-with (fn [x]
+                        (+= calls 1u)
+                        x))))
+  0u)
+
+@cpu
+(defn main []
+  (let [@var count 0u]
+    (twice (fn [] (+= count 1u)))
+    (print count)
+    (twice-twice (fn [] (+= count 10u)))
+    (print count)
+    (bump-twice count)
+    (print count)
+    (let [total (sum-with (fn [x]
+                            (+= count 1u)
+                            x))
+          after count]
+      (print total)
+      (print after)))
+  (let [@var items: [u32] (zeroed-array 0u)]
+    (push-each items 3u)
+    (print items))
+  (let [@var values [1. 2. 3. 4.]]
+    (scale-all values 2.)
+    (print values))
+  (let [@var calls 0u]
+    (print (counted-sum calls))
+    (print calls)
+    (print (early-sum calls true))
+    (print calls))
+  (let [@var hits 0u]
+    (for [i 0u (< i 3u) (+= i 1u)]
+      (when (> i 0u)
+        (twice (fn [] (+= hits i)))))
+    (print hits))
+  (let [@var depth 0u]
+    (twice (fn [] (twice (fn [] (+= depth 1u)))))
+    (print depth))
+  (let [@var counter (Counter 0u 0u)
+        limit 1u]
+    (apply-n 3u (fn [i]
+                  (if (< i limit)
+                    (+= counter.hits 1u)
+                    (+= counter.misses 1u))))
+    (print counter)))

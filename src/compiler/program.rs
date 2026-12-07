@@ -1576,8 +1576,10 @@ impl Program {
         if ref_params.is_empty() {
           continue;
         }
+        let call_scoped = implementation.expression.call_scoped_closures();
         let mut analyzer = RefCaptureAnalyzer {
           ref_params: &ref_params,
+          call_scoped: &call_scoped,
           tainted: HashMap::new(),
           errors,
         };
@@ -1749,14 +1751,8 @@ impl Program {
           let ExpKind::Function(_, body) = &mut exp.kind else {
             panic!()
           };
-          let pending = body.extract_non_bound_mutable_references(&self.names);
-          if !pending.is_empty() {
-            take(&mut **body, |old_body| {
-              let data = old_body.data.clone();
-              ExpBuilder::at(&old_body.source_trace)
-                .with_data(ExpKind::Let(pending, Box::new(old_body)), data)
-            });
-          }
+          let lifted = body.extract_non_bound_mutable_references(&self.names);
+          body.bind_lifted_arguments(lifted, true, &self.names);
         }
       }
     }
@@ -4480,10 +4476,13 @@ impl Program {
         &borrowed_f.implementation
       {
         let exp = &mut implementation.write().unwrap().expression;
+        let sites = exp.closure_sites();
         let ExpKind::Function(_, body) = &mut exp.kind else {
           panic!()
         };
-        body.catch_duplicate_closures_capturing_mutable_variables(self, errors);
+        body.catch_duplicate_closures_capturing_mutable_variables(
+          self, &sites, errors,
+        );
       }
     }
   }
@@ -9816,6 +9815,11 @@ pub(crate) fn ref_paths_provably_disjoint(
 /// body's own value position.
 struct RefCaptureAnalyzer<'a, 'e> {
   ref_params: &'a HashMap<Arc<str>, Ownership>,
+  /// The function's call-scoped closures
+  /// (`TypedExp::call_scoped_closures`): done with their captures when
+  /// their call returns, so they may capture mutable references and never
+  /// carry a reference out.
+  call_scoped: &'a HashSet<*const TypedExp>,
   /// Names let-bound or assigned to tainted values, mapped to the
   /// responsible param.
   tainted: HashMap<Arc<str>, Arc<str>>,
@@ -9826,7 +9830,14 @@ impl RefCaptureAnalyzer<'_, '_> {
   fn taint_of(&mut self, exp: &TypedExp) -> Option<Arc<str>> {
     match &exp.kind {
       ExpKind::Name(name) => self.tainted.get(name).cloned(),
-      ExpKind::Function(_, lambda_body) => self.scan_lambda(lambda_body),
+      ExpKind::Function(_, lambda_body) => {
+        if self.call_scoped.contains(&(exp as *const TypedExp)) {
+          self.scan_lambda(lambda_body, false);
+          None
+        } else {
+          self.scan_lambda(lambda_body, true)
+        }
+      }
       ExpKind::Let(bindings, body) => {
         for (name, _, _, value) in bindings.iter() {
           if let Some(param) = self.taint_of(value) {
@@ -9947,32 +9958,52 @@ impl RefCaptureAnalyzer<'_, '_> {
     }
   }
   /// A lambda captures whatever free names its body (including nested
-  /// lambdas) references. Mutable-ref captures error immediately; any
-  /// ref-param or tainted-name capture taints the lambda value.
-  fn scan_lambda(&mut self, lambda_body: &TypedExp) -> Option<Arc<str>> {
+  /// lambdas) references; any ref-param or tainted-name capture taints the
+  /// lambda value. A mutable-ref capture errors immediately when `kept`: in
+  /// a lambda that isn't call-scoped, or inside one (the outer lambda
+  /// captures it too).
+  fn scan_lambda(
+    &mut self,
+    lambda_body: &TypedExp,
+    kept: bool,
+  ) -> Option<Arc<str>> {
     let mut taint = None;
     let mut reported: HashSet<Arc<str>> = HashSet::new();
+    let mut nested = vec![];
     lambda_body
       .walk(&mut |exp| {
-        if let ExpKind::Name(name) = &exp.kind {
-          if let Some(ownership) = self.ref_params.get(name) {
-            if *ownership == Ownership::MutableReference
-              && reported.insert(name.clone())
-            {
-              self.errors.log(CompileError::new(
-                ClosureCapturesMutableRefArg(name.to_string()),
-                exp.source_trace.clone(),
-              ));
-            }
-            taint.get_or_insert_with(|| name.clone());
-          } else if let Some(param) = self.tainted.get(name) {
-            let param = param.clone();
-            taint.get_or_insert(param);
+        match &exp.kind {
+          ExpKind::Function(_, body) => {
+            let call_scoped = self.call_scoped.contains(&(exp as *const _));
+            nested.push((&**body, kept || !call_scoped));
+            return Ok(false);
           }
+          ExpKind::Name(name) => {
+            if let Some(ownership) = self.ref_params.get(name) {
+              if kept
+                && *ownership == Ownership::MutableReference
+                && reported.insert(name.clone())
+              {
+                self.errors.log(CompileError::new(
+                  ClosureCapturesMutableRefArg(name.to_string()),
+                  exp.source_trace.clone(),
+                ));
+              }
+              taint.get_or_insert_with(|| name.clone());
+            } else if let Some(param) = self.tainted.get(name) {
+              let param = param.clone();
+              taint.get_or_insert(param);
+            }
+          }
+          _ => {}
         }
         Ok::<bool, Never>(true)
       })
       .unwrap();
+    for (body, kept) in nested {
+      let nested_taint = self.scan_lambda(body, kept);
+      taint = taint.or(nested_taint);
+    }
     taint
   }
 }

@@ -1,0 +1,14 @@
+; A closure the callee keeps (here, returns) can't capture a `@var @ref`
+; parameter: its writes would never reach the caller.
+(defn keep [f: (Fn [] ())]: (Fn [] ())
+  f)
+
+(defn run-kept [@var @ref total: u32]
+  (keep (fn [] (+= total 1u)))
+  ())
+
+@compute
+@{workgroup-size 1}
+(defn run []
+  (let [@var total 0u]
+    (run-kept total)))
