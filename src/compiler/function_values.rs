@@ -43,7 +43,7 @@ use take_mut::take;
 
 use crate::Never;
 use crate::compiler::{
-  builtins::{ASSIGNMENT_OPS, ATOMIC_MUTATION_OPS},
+  builtins::{ASSIGNMENT_OPS, ATOMIC_MUTATION_OPS, dispatched_function_count},
   effects::Effect,
   enums::{AbstractEnum, AbstractEnumVariant, Enum, EnumVariant},
   error::{CompileError, CompileErrorKind, ErrorLog, SourceTrace},
@@ -6489,6 +6489,27 @@ impl<'a, 'p> CopyCheck<'a, 'p> {
             .as_ref()
             .is_some_and(|n| HOST_BUILTINS.contains(&&**n))
           || self.exp_holds_stateful(exp, walk);
+        let dispatched = match &f.kind {
+          ExpKind::Name(builtin) => dispatched_function_count(builtin),
+          _ => 0,
+        };
+        // The variables each argument is rooted at, or captured by when
+        // it's a closure built right here: one appearing in two arguments
+        // is seen through both during the call.
+        let mut argument_roots: HashMap<Arc<str>, usize> = HashMap::new();
+        for a in args.iter() {
+          let roots: HashSet<Arc<str>> = match &a.kind {
+            ExpKind::Application(_, captures)
+              if a.closure_signature().is_some() =>
+            {
+              captures.iter().filter_map(place_root).collect()
+            }
+            _ => place_root(a).into_iter().collect(),
+          };
+          for root in roots {
+            *argument_roots.entry(root).or_default() += 1;
+          }
+        }
         let reads = reads_of_each(&args.iter().collect::<Vec<_>>());
         for (i, a) in args.iter().enumerate() {
           let a_later = later.then(&reads[i + 1..]);
@@ -6499,6 +6520,28 @@ impl<'a, 'p> CopyCheck<'a, 'p> {
           let copied_out = callee_name
             .as_ref()
             .is_some_and(|n| self.escapes_through(exp, n, i, walk));
+          // A closure built right here for a call that only lends it (or a
+          // dispatch) gives what it writes of its captures back after the
+          // call (`extract_non_bound_mutable_references`,
+          // `Program::add_dispatch_copy_backs`), so its captures are lent
+          // too, not copied — unless the call also sees one through another
+          // argument, which would see its own copy.
+          if ((lent && !copied_out) || i < dispatched)
+            && let ExpKind::Application(_, captures) = &a.kind
+            && a.closure_signature().is_some()
+            && captures
+              .iter()
+              .filter_map(place_root)
+              .all(|root| argument_roots.get(&root).copied().unwrap_or(0) <= 1)
+          {
+            let capture_reads =
+              reads_of_each(&captures.iter().collect::<Vec<_>>());
+            for (j, capture) in captures.iter().enumerate() {
+              let capture_later = a_later.then(&capture_reads[j + 1..]);
+              self.visit(capture, &capture_later, overwritten, walk);
+            }
+            continue;
+          }
           if (!lent && builtin_keeps_arguments) || copied_out {
             self.copied(a, &a_later, overwritten, walk);
           }

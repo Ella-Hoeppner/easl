@@ -23,6 +23,7 @@ use crate::Never;
 use crate::compiler::{
   entry::IOAttributes,
   error::{CompileError, CompileErrorKind::*, ErrorLog, SourceTrace},
+  exp_builder::ExpBuilder,
   expression::{Accessor, ExpKind, TypedExp},
   functions::{
     AbstractFunctionSignature, FunctionImplementationKind, Ownership,
@@ -200,6 +201,15 @@ impl Program {
                   .map(|(param, _)| is_mutable(param.var_type.ownership))
                   .collect(),
               };
+              // What a dispatched closure writes of its captures, it writes
+              // through them: it's copied back after the dispatch.
+              for capture in exp.dispatched_capture_writes() {
+                if let Some(&i) =
+                  place_root(capture).and_then(|r| positions.get(r))
+                {
+                  writes.push(i);
+                }
+              }
               for (j, arg) in args.iter().enumerate() {
                 if !mutable_params.get(j).copied().unwrap_or(false) {
                   continue;
@@ -421,6 +431,10 @@ pub(crate) struct SplitPart {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct LiftedCapture {
   pub global: Arc<str>,
+  /// Whether the closure may write it: a GPU capture's global is then
+  /// writable storage, copied back into the captured variable after the
+  /// dispatch (`Program::add_dispatch_copy_backs`).
+  pub(crate) written: bool,
   /// The captured value's type, a closure's as its scope struct.
   pub(crate) value_type: Type,
   /// The runtime-sized arrays split out (GPU captures only); when there are
@@ -435,6 +449,109 @@ impl LiftedCapture {
       .split
       .as_ref()
       .is_none_or(|split| split.rest_type.is_some())
+  }
+  /// The assignments giving what a dispatch wrote to this capture's
+  /// globals back to `source`, the place it captured: the whole value, or
+  /// for a split capture each part and the remaining fields.
+  pub(crate) fn copy_backs(&self, source: &TypedExp) -> Vec<TypedExp> {
+    let b = ExpBuilder::at(&source.source_trace);
+    // A captured closure's global holds its scope.
+    let mut target = source.clone();
+    target.data.kind = TypeState::Known(self.value_type.clone());
+    let Some(split) = &self.split else {
+      return vec![
+        b.assign(target, global_read(&b, &self.global, &self.value_type)),
+      ];
+    };
+    let mut copy_backs = vec![];
+    for part in split.parts.iter() {
+      let mut place = target.clone();
+      let mut place_type = self.value_type.clone();
+      for field in part.path.iter() {
+        place_type = field_type(&place_type, field);
+        place = b.field(place, field, place_type.clone());
+      }
+      copy_backs
+        .push(b.assign(place, global_read(&b, &part.global, &part.part_type)));
+    }
+    if let Some(rest_type) = &split.rest_type {
+      let paths: Vec<&[Arc<str>]> =
+        split.parts.iter().map(|part| &part.path[..]).collect();
+      rest_copy_backs(
+        &b,
+        (target, &self.value_type),
+        (global_read(&b, &self.global, rest_type), rest_type),
+        &paths,
+        &mut copy_backs,
+      );
+    }
+    copy_backs
+  }
+}
+
+/// A read of the global `name`, of type `t`.
+fn global_read(b: &ExpBuilder, name: &Arc<str>, t: &Type) -> TypedExp {
+  let mut read = b.name(name, t);
+  read.data.is_globally_bound = true;
+  read
+}
+
+/// The type of `field` in a value of type `t` (a struct, or a closure's
+/// scope).
+fn field_type(t: &Type, field: &Arc<str>) -> Type {
+  let data = t.closure_data_type().unwrap_or_else(|| t.clone());
+  let Type::Struct(s) = data else {
+    panic!("a split capture's path went through a non-struct")
+  };
+  let field_type = s
+    .fields
+    .iter()
+    .find(|f| &f.name == field)
+    .unwrap_or_else(|| {
+      panic!("a split capture's path names no field `{field}`")
+    })
+    .field_type
+    .unwrap_known();
+  field_type.closure_data_type().unwrap_or(field_type)
+}
+
+/// Copies the remaining fields of a split capture (`rest`, of its own type,
+/// which leaves out the runtime-sized arrays at `paths`) back into
+/// `target` (of the capture's type), field by field, into a nested struct
+/// where an array was split out of it.
+fn rest_copy_backs(
+  b: &ExpBuilder,
+  (target, target_type): (TypedExp, &Type),
+  (rest, rest_type): (TypedExp, &Type),
+  paths: &[&[Arc<str>]],
+  copy_backs: &mut Vec<TypedExp>,
+) {
+  let Type::Struct(rest_struct) = rest_type else {
+    panic!("a split capture's remaining fields weren't a struct")
+  };
+  for field in rest_struct.fields.iter() {
+    let nested: Vec<&[Arc<str>]> = paths
+      .iter()
+      .filter(|path| path.first() == Some(&field.name) && path.len() > 1)
+      .map(|path| &path[1..])
+      .collect();
+    let target_field_type = field_type(target_type, &field.name);
+    let rest_field_type = field.field_type.unwrap_known();
+    let target_field =
+      b.field(target.clone(), &field.name, target_field_type.clone());
+    let rest_field =
+      b.field(rest.clone(), &field.name, rest_field_type.clone());
+    if nested.is_empty() {
+      copy_backs.push(b.assign(target_field, rest_field));
+    } else {
+      rest_copy_backs(
+        b,
+        (target_field, &target_field_type),
+        (rest_field, &rest_field_type),
+        &nested,
+        copy_backs,
+      );
+    }
   }
 }
 
@@ -465,12 +582,13 @@ impl LiftedCaptures {
 /// The two host-invoked closure-entry systems differ only in what a capture
 /// becomes:
 ///
-/// - **GpuDispatch**: captures are per-dispatch *inputs* — implicit
-///   read-only storage bindings (elided numbers), written and uploaded at
-///   every dispatch; mutating one is a compile error
-///   (`catch_dispatched_closure_scope_mutations`). Read-only storage rather
-///   than uniform because storage has relaxed layout rules and permits
-///   runtime-sized arrays, which are split out (`SplitGlobal`).
+/// - **GpuDispatch**: captures are per-dispatch *inputs* — implicit storage
+///   bindings (elided numbers), written and uploaded at every dispatch;
+///   read-only unless the closure writes them, in which case they're
+///   copied back into the captured variables after the dispatch
+///   (`Program::add_dispatch_copy_backs`). Storage rather than uniform
+///   because storage has relaxed layout rules and permits runtime-sized
+///   arrays, which are split out (`SplitGlobal`).
 /// - **Audio**: captures are owned mutable *state* — ordinary storage-write
 ///   globals, shared between main and audio through the standard
 ///   usage-derived analysis (main's seed write at each `start-audio`
@@ -497,10 +615,14 @@ impl ClosureLiftTarget {
       }
     }
   }
-  fn capture_address_space(&self) -> VariableAddressSpace {
+  /// The address space of a capture's global, `written` when the closure
+  /// may write it.
+  fn capture_address_space(&self, written: bool) -> VariableAddressSpace {
     match self {
-      ClosureLiftTarget::GpuDispatch => VariableAddressSpace::StorageRead,
-      ClosureLiftTarget::Audio => VariableAddressSpace::StorageReadWrite,
+      ClosureLiftTarget::GpuDispatch if !written => {
+        VariableAddressSpace::StorageRead
+      }
+      _ => VariableAddressSpace::StorageReadWrite,
     }
   }
 }
@@ -647,13 +769,15 @@ impl Program {
   /// field of `scope_struct` becomes a global holding the captured value
   /// (see the module docs), and `body`'s accesses of the scope (named
   /// `scope_param`) read those globals. On the GPU, runtime-sized arrays
-  /// are split out of each capture (`SplitGlobal`).
+  /// are split out of each capture (`SplitGlobal`). `written` tells the
+  /// fields the closure may write.
   pub(crate) fn lift_closure_captures(
     &self,
     scope_struct: &AbstractStruct,
     scope_param: &Arc<str>,
     body: &mut TypedExp,
     target: ClosureLiftTarget,
+    written: impl Fn(&Arc<str>) -> bool,
     source_trace: &SourceTrace,
     lift: &mut CaptureLift,
     errors: &mut ErrorLog,
@@ -707,10 +831,11 @@ impl Program {
           source_trace.clone(),
         ));
       }
+      let field_written = written(&field.name);
       let capture_var = |name: &Arc<str>, var_type: Type| TopLevelVar {
         name: name.clone(),
         kind: TopLevelVariableKind::Var {
-          address_space: target.capture_address_space(),
+          address_space: target.capture_address_space(field_written),
           // Binding numbers are assigned centrally at the end of
           // validation.
           group_and_binding: Some(BindingSpec::Elided),
@@ -740,6 +865,7 @@ impl Program {
       globals.insert(field.name.clone(), global.clone());
       fields.push(LiftedCapture {
         global,
+        written: field_written,
         value_type,
         split,
       });

@@ -1482,14 +1482,6 @@ error_test!(
   )
 );
 
-error_test!(
-  dispatched_closure_scope_mutation,
-  CompileErrorKind::CantMutateDispatchedClosureCapture("acc".to_string())
-);
-error_test!(
-  dispatched_closure_nested_scope_mutation,
-  CompileErrorKind::CantMutateDispatchedClosureCapture("acc".to_string())
-);
 success_test!(gpu_window_info);
 success_test!(early_return_unit);
 success_test!(elided_bindings);
@@ -1600,7 +1592,9 @@ error_test!(
 );
 error_test!(
   fn_value_captured_stateful_array_failure,
-  CompileErrorKind::CantMutateDispatchedClosureCapture("cs".into())
+  CompileErrorKind::PassedReferenceFromInvalidAddressSpace(
+    VariableAddressSpace::StorageReadWrite
+  )
 );
 error_test!(
   fn_value_ref_capture_escape_struct_failure,

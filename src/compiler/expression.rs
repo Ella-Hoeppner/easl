@@ -22,8 +22,8 @@ use crate::{
     annotation::{Annotation, AnnotationKind, extract_annotation},
     builtins::{
       ASSIGNMENT_OPS, ATOMIC_MUTATION_OPS, INFIX_OPS, assignment_function,
-      builtin_vec_constructor_type, get_builtin_struct,
-      is_builtin_mat_constructor_type, rename_builtin_fn,
+      builtin_vec_constructor_type, dispatched_function_count,
+      get_builtin_struct, is_builtin_mat_constructor_type, rename_builtin_fn,
       short_circuit_deciding_value,
     },
     effects::EffectType,
@@ -1072,8 +1072,263 @@ impl TypedExp {
       })
       .collect()
   }
+  /// Puts `Program::add_dispatch_copy_backs`' copy-backs into this function
+  /// (its whole `Function` expression): each dispatch's, right after the
+  /// statement it is.
+  pub(crate) fn add_dispatch_copy_backs(
+    &mut self,
+    program: &Program,
+    errors: &mut ErrorLog,
+  ) {
+    let mut follow_ups: HashMap<*const TypedExp, Vec<TypedExp>> =
+      HashMap::new();
+    let mut dispatches: HashMap<*const TypedExp, (Arc<str>, SourceTrace)> =
+      HashMap::new();
+    self
+      .walk_mut_with_ctx(
+        &mut |exp, ctx| {
+          let copy_backs = exp.dispatch_copy_backs(program, ctx, errors);
+          if let Some((first, _)) = copy_backs.first() {
+            let address = &*exp as *const TypedExp;
+            dispatches
+              .insert(address, (first.clone(), exp.source_trace.clone()));
+            follow_ups.insert(
+              address,
+              copy_backs.into_iter().map(|(_, c)| c).collect(),
+            );
+          }
+          Ok::<bool, Never>(true)
+        },
+        &mut ImmutableProgramLocalContext::empty(program),
+      )
+      .unwrap();
+    if follow_ups.is_empty() {
+      return;
+    }
+    self.place_statement_follow_ups(&mut follow_ups, &program.names);
+    for address in follow_ups.keys() {
+      let (captured, source_trace) = &dispatches[address];
+      errors.log(CompileError::new(
+        CantMutateDispatchedClosureCapture(display_name(captured).to_string()),
+        source_trace.clone(),
+      ));
+    }
+  }
+  /// When this is a GPU dispatch, the copy-backs giving its dispatched
+  /// closures' writes back to what they captured, each with the captured
+  /// variable's name (`LiftedCapture::copy_backs`). A written capture
+  /// that isn't a mutable place is `CantMutateDispatchedClosureCapture`.
+  fn dispatch_copy_backs(
+    &self,
+    program: &Program,
+    ctx: &ImmutableProgramLocalContext,
+    errors: &mut ErrorLog,
+  ) -> Vec<(Arc<str>, TypedExp)> {
+    let Application(f, args) = &self.kind else {
+      return vec![];
+    };
+    let Name(builtin) = &f.kind else {
+      return vec![];
+    };
+    let mut copy_backs = vec![];
+    for arg in args.iter().take(dispatched_function_count(builtin)) {
+      let Application(_, sources) = &arg.kind else {
+        continue;
+      };
+      let Some(entry) = arg.data.with_dereferenced(|state| match state {
+        TypeState::Known(Type::Function(signature)) => signature
+          .abstract_ancestor
+          .as_ref()
+          .map(|ancestor| ancestor.read().unwrap().name.clone()),
+        _ => None,
+      }) else {
+        continue;
+      };
+      let Some(captures) = program.lifted_gpu_captures.get(&entry) else {
+        continue;
+      };
+      for (capture, source) in captures.fields.iter().zip(sources.iter()) {
+        if !capture.written {
+          continue;
+        }
+        let Some(root) = source.name_or_inner_accessed_name() else {
+          continue;
+        };
+        let mutable = ctx.variables.get(root).is_some_and(|(variable, _)| {
+          variable.kind == VariableKind::Var
+            || matches!(
+              variable.var_type.ownership,
+              Ownership::MutableReference
+                | Ownership::Pointer(_, RefMutability::Mutable)
+            )
+        });
+        if !mutable {
+          errors.log(CompileError::new(
+            CantMutateDispatchedClosureCapture(display_name(root).to_string()),
+            source.source_trace.clone(),
+          ));
+          continue;
+        }
+        copy_backs.extend(
+          capture
+            .copy_backs(source)
+            .into_iter()
+            .map(|copy_back| (root.clone(), copy_back)),
+        );
+      }
+    }
+    copy_backs
+  }
+  /// Runs `follow_ups` (keyed by the address of the statement they follow)
+  /// right after their statements, wherever those are, as
+  /// `bind_lifted_arguments` runs copy-backs; after a `let` binding, the
+  /// rest of the `let` follows them. Placed ones are removed from the map.
+  fn place_statement_follow_ups(
+    &mut self,
+    follow_ups: &mut HashMap<*const TypedExp, Vec<TypedExp>>,
+    names: &RwLock<NameContext>,
+  ) {
+    let place =
+      |statement: &mut TypedExp,
+       value_used: bool,
+       follow_ups: &mut HashMap<*const TypedExp, Vec<TypedExp>>| {
+        let key = match &statement.kind {
+          Return(value) => &**value as *const TypedExp,
+          _ => &*statement as *const TypedExp,
+        };
+        if let Some(copy_backs) = follow_ups.remove(&key) {
+          statement.bind_lifted_arguments(
+            LiftedArguments {
+              bindings: vec![],
+              copy_backs,
+            },
+            value_used,
+            names,
+          );
+        }
+      };
+    self
+      .walk_mut(&mut |node: &mut TypedExp| -> Result<bool, Never> {
+        match &mut node.kind {
+          Block(statements) => {
+            let last = statements.len().saturating_sub(1);
+            for (i, statement) in statements.iter_mut().enumerate() {
+              place(statement, i == last, follow_ups);
+            }
+          }
+          Let(bindings, body) => {
+            place(body, true, follow_ups);
+            let after: Vec<Option<Vec<TypedExp>>> = bindings
+              .iter()
+              .map(|(_, _, _, value)| {
+                follow_ups.remove(&(value as *const TypedExp))
+              })
+              .collect();
+            if after.iter().any(Option::is_some) {
+              // Each binding's follow-ups run right after it, before the
+              // rest of the `let`.
+              let mut segments: Vec<(Vec<_>, Vec<TypedExp>)> = vec![];
+              let mut current = vec![];
+              for (binding, after) in
+                std::mem::take(bindings).into_iter().zip(after)
+              {
+                current.push(binding);
+                if let Some(after) = after {
+                  segments.push((std::mem::take(&mut current), after));
+                }
+              }
+              take(&mut **body, |body| {
+                let data = body.data.clone();
+                let b = ExpBuilder::at(&body.source_trace);
+                let mut rest = if current.is_empty() {
+                  body
+                } else {
+                  let_around(current, body)
+                };
+                let (first_segment, first_after) = segments.remove(0);
+                for (segment, after) in segments.into_iter().rev() {
+                  let mut statements = after;
+                  statements.push(rest);
+                  rest = let_around(
+                    segment,
+                    b.with_data(ExpKind::Block(statements), data.clone()),
+                  );
+                }
+                *bindings = first_segment;
+                let mut statements = first_after;
+                statements.push(rest);
+                b.with_data(ExpKind::Block(statements), data)
+              });
+            }
+          }
+          Function(_, body) => place(body, true, follow_ups),
+          Match(_, arms) => {
+            for (_, arm) in arms.iter_mut() {
+              place(arm, true, follow_ups);
+            }
+          }
+          ForLoop {
+            update_expression,
+            body_expression,
+            ..
+          } => {
+            if let Some(update) = update_expression {
+              place(update, false, follow_ups);
+            }
+            place(body_expression, false, follow_ups);
+          }
+          WhileLoop {
+            body_expression, ..
+          } => place(body_expression, false, follow_ups),
+          _ => {}
+        }
+        Ok(true)
+      })
+      .unwrap();
+  }
+  /// When this is a closure's scope construction, the captures (the
+  /// construction's arguments) the closure may write.
+  fn closure_captures_written(&self) -> Option<Vec<&TypedExp>> {
+    let written = self.closure_scope_fields_written()?;
+    let Application(_, captures) = &self.kind else {
+      return None;
+    };
+    let scope = self.closure_signature().and_then(|s| s.closure_scope());
+    Some(
+      captures
+        .iter()
+        .enumerate()
+        .filter(|(j, _)| {
+          let field = scope
+            .as_ref()
+            .and_then(|s| s.fields.get(*j))
+            .map(|f| f.name.clone());
+          written
+            .as_ref()
+            .is_none_or(|w| field.is_none_or(|f| w.contains(&f)))
+        })
+        .map(|(_, capture)| capture)
+        .collect(),
+    )
+  }
+  /// When this is a GPU dispatch, the places its dispatched closures
+  /// capture and may write: each gets the closure's writes back right after
+  /// the dispatch (`Program::add_dispatch_copy_backs`).
+  pub(crate) fn dispatched_capture_writes(&self) -> Vec<&TypedExp> {
+    let Application(f, args) = &self.kind else {
+      return vec![];
+    };
+    let Name(builtin) = &f.kind else {
+      return vec![];
+    };
+    args
+      .iter()
+      .take(dispatched_function_count(builtin))
+      .flat_map(|arg| arg.closure_captures_written().unwrap_or_default())
+      .collect()
+  }
   /// The function type of a closure's scope construction.
-  fn closure_signature(&self) -> Option<FunctionSignature> {
+  pub(crate) fn closure_signature(&self) -> Option<FunctionSignature> {
     let Application(constructor, _) = &self.kind else {
       return None;
     };
@@ -1149,6 +1404,9 @@ impl TypedExp {
         {
           written(target);
         }
+        for capture in exp.dispatched_capture_writes() {
+          written(capture);
+        }
         let Some(signature) = f.data.with_dereferenced(|state| match state {
           TypeState::Known(Type::Function(signature)) => {
             Some((**signature).clone())
@@ -1174,25 +1432,11 @@ impl TypedExp {
           ) {
             continue;
           }
-          match arg.closure_scope_fields_written() {
+          match arg.closure_captures_written() {
             // A closure's scope passed in: its captures it may write.
-            Some(nested) => {
-              let Application(_, captures) = &arg.kind else {
-                continue;
-              };
-              let nested_scope =
-                arg.closure_signature().and_then(|s| s.closure_scope());
-              for (j, capture) in captures.iter().enumerate() {
-                let field = nested_scope
-                  .as_ref()
-                  .and_then(|s| s.fields.get(j))
-                  .map(|f| f.name.clone());
-                if nested
-                  .as_ref()
-                  .is_none_or(|w| field.is_none_or(|f| w.contains(&f)))
-                {
-                  written(capture);
-                }
+            Some(captures) => {
+              for capture in captures {
+                written(capture);
               }
             }
             None => {
@@ -6287,15 +6531,21 @@ impl TypedExp {
     written
   }
   /// Whether `name` (a function-typed parameter) is only called here, or
-  /// passed directly to functions that use it only during their calls —
-  /// never bound, stored, returned, captured by a closure, or handed to a
-  /// builtin.
-  pub(crate) fn uses_name_only_as_callee(&self, name: &Arc<str>) -> bool {
+  /// passed directly to functions that use it only during their calls, or
+  /// captured by one of the function's call-scoped closures (`call_scoped`,
+  /// `call_scoped_closures`) that only uses it so — never bound, stored,
+  /// returned, captured by another closure, or handed to a builtin.
+  pub(crate) fn uses_name_only_as_callee(
+    &self,
+    name: &Arc<str>,
+    call_scoped: &HashSet<*const TypedExp>,
+  ) -> bool {
     let names_it = |e: &TypedExp| matches!(&e.kind, Name(n) if n == name);
     let mut allowed: HashSet<*const TypedExp> = HashSet::new();
     self
       .walk(&mut |exp| {
         match &exp.kind {
+          Function(..) if call_scoped.contains(&(exp as *const TypedExp)) => {}
           Function(..) => {
             return if exp.any_subexpression(names_it) {
               Err(())
@@ -6372,17 +6622,30 @@ impl TypedExp {
   /// The closures here that are done with their captured variables once
   /// one statement is: each written directly as an argument of a call in
   /// statement position, to a parameter the callee uses only during the
-  /// call (`AbstractFunctionSignature::uses_argument_only_during_call`).
-  /// Such a closure may write its captured variables, `@var @ref`
-  /// parameters included: its writes are copied back right after the
-  /// statement (`extract_non_bound_mutable_references`), so the variables
-  /// are usable again from then on.
+  /// call (`AbstractFunctionSignature::uses_argument_only_during_call`), or
+  /// to a GPU dispatch, which runs it in the GPU's program order. Such a
+  /// closure may write its captured variables, `@var @ref` parameters
+  /// included: its writes are copied back right after the statement
+  /// (`extract_non_bound_mutable_references`, and
+  /// `Program::add_dispatch_copy_backs` from a dispatched closure's capture
+  /// globals), so the variables are usable again from then on.
   pub(crate) fn call_scoped_closures(&self) -> HashSet<*const TypedExp> {
     let mut closures = HashSet::new();
     for statement in self.statements() {
       let Application(f, args) = &statement.kind else {
         continue;
       };
+      if let Name(builtin) = &f.kind {
+        let dispatched = dispatched_function_count(builtin);
+        for arg in args.iter().take(dispatched) {
+          if matches!(arg.kind, Function(..)) {
+            closures.insert(arg as *const TypedExp);
+          }
+        }
+        if dispatched > 0 {
+          continue;
+        }
+      }
       let Some(callee) = f.data.with_dereferenced(|state| match state {
         TypeState::Known(Type::Function(signature)) => {
           signature.abstract_ancestor.clone()

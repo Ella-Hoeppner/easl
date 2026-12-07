@@ -1,0 +1,44 @@
+; Particles kept in a local and handed to library functions: one updates
+; them in a compute shader through its `@var @ref` parameter, another draws
+; them. After three frames, each particle has moved by three velocities.
+(defn (draw-particles C: u32)
+      [@ref particles: [C: vec4f]]
+  (dispatch-render-shaders
+    (fn []
+      (let [particle (particles (/ (vertex-index) 6))
+            corner-pos ([(vec2f 1.)
+                         (vec2f -1. 1.)
+                         (vec2f 1. -1.)
+                         (vec2f -1.)
+                         (vec2f -1. 1.)
+                         (vec2f 1. -1.)]
+                        (% (vertex-index) 6))]
+        (vec4f (+ particle.xy
+                  (* 0.1 corner-pos))
+               0.
+               1.)))
+    (fn [] (vec4f 1.))
+    (* (array-length particles) 6)))
+
+(defn (move-particles C: u32)
+      [@var @ref particles: [C: vec4f]]
+  (dispatch-compute-shader
+    (fn []
+      (let [i (.x (global-invocation-id))
+            @var particle (particles i)]
+        (+= particle.xy particle.zw)
+        (= (particles i) particle)))
+    (vec3u (length particles) 1u 1u)))
+
+@cpu
+(defn main []
+  (let [@var my-particles [(vec4f 0. 0. 0.5 0.25)
+                           (vec4f 0.75 0.25 0.125 0.5)]
+        @var frames 0u]
+    (spawn-window (fn []
+                    (move-particles my-particles)
+                    (draw-particles my-particles)
+                    (+= frames 1u)
+                    (when (== frames 3u)
+                      (print my-particles)
+                      (close-window))))))

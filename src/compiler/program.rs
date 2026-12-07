@@ -10,7 +10,7 @@ use take_mut::take;
 
 use crate::compiler::builtins::{
   EmulatedFunctionRecord, EmulatedFunctionSignature,
-  built_in_structs_for_target,
+  built_in_structs_for_target, dispatched_function_count,
 };
 use crate::compiler::constants::{ConstantFolder, FoldError};
 use crate::compiler::host_encoding::HostEncoding;
@@ -2071,188 +2071,38 @@ impl Program {
       }
     }
   }
-  /// Emits an error for any closure dispatched to the GPU (via
-  /// `dispatch-compute-shader` / `dispatch-render-shaders`) that mutates a
-  /// variable captured in its scope, whether directly or inside a nested
-  /// closure the scope is forwarded to. A dispatched closure's captured
-  /// scope lives in a read-only storage binding (see
-  /// `extract_dispatched_closure_scopes`) and its body runs once per GPU
-  /// thread, so there's no meaningful semantics for such writes — and
-  /// without this check they'd surface as naga validation failures at
-  /// pipeline-creation time rather than as a compile error.
-  pub(crate) fn catch_dispatched_closure_scope_mutations(
-    &self,
-    errors: &mut ErrorLog,
-  ) {
-    let mut checked_closures: HashSet<Arc<str>> = HashSet::new();
+  /// Gives each dispatched closure's writes to its captures back to the
+  /// captured places, right after its dispatch: `(= capture global)` for
+  /// each capture the closure may write (`LiftedCapture::written`), whose
+  /// global is writable storage the dispatch wrote. Reading the global back
+  /// is an ordinary CPU read of a GPU-written global, synced like any. A
+  /// written capture that can't take the value back (an immutable
+  /// variable), or a dispatch that isn't a statement of its own, is
+  /// `CantMutateDispatchedClosureCapture`. Runs right after
+  /// `extract_dispatched_closure_scopes`, which made the globals.
+  pub(crate) fn add_dispatch_copy_backs(&mut self, errors: &mut ErrorLog) {
+    if self
+      .lifted_gpu_captures
+      .values()
+      .all(|captures| captures.fields.iter().all(|c| !c.written))
+    {
+      return;
+    }
+    let mut seen: HashSet<usize> = HashSet::new();
     for f in self.abstract_functions_iter() {
       let FunctionImplementationKind::Composite(implementation) =
         f.read().unwrap().implementation.clone()
       else {
         continue;
       };
+      if !seen.insert(Arc::as_ptr(&implementation) as usize) {
+        continue;
+      }
       implementation
-        .read()
+        .write()
         .unwrap()
         .expression
-        .walk(&mut |exp| {
-          if let ExpKind::Application(applied_f, args) = &exp.kind
-            && let ExpKind::Name(applied_f_name) = &applied_f.kind
-          {
-            let dispatched_fn_count = match &**applied_f_name {
-              "dispatch-compute-shader" => 1,
-              "dispatch-render-shaders" | "dispatch-indexed-render-shaders" => {
-                2
-              }
-              _ => 0,
-            };
-            for arg in args.iter().take(dispatched_fn_count) {
-              if let Type::Function(signature) = arg.data.unwrap_known()
-                && let Some(ancestor) = signature.abstract_ancestor
-              {
-                self.check_dispatched_closure_scope_mutations(
-                  ancestor,
-                  errors,
-                  &mut checked_closures,
-                );
-              }
-            }
-          }
-          Ok::<bool, Never>(true)
-        })
-        .unwrap();
-    }
-  }
-  /// Checks one dispatched closure's body for mutations of its captured
-  /// scope: any argument rooted at the scope parameter that's passed to a
-  /// mutable-reference parameter is mutated (closure-reference parameters
-  /// are mutable only when written through — see
-  /// `refine_closure_reference_mutability`). A captured closure is mutated
-  /// by its own body, so that body is checked, and the error names what it
-  /// mutates.
-  fn check_dispatched_closure_scope_mutations(
-    &self,
-    closure: Arc<RwLock<AbstractFunctionSignature>>,
-    errors: &mut ErrorLog,
-    checked_closures: &mut HashSet<Arc<str>>,
-  ) {
-    let (scope_param_name, implementation) = {
-      let closure = closure.read().unwrap();
-      if closure.captured_scope.is_none()
-        || !checked_closures.insert(closure.name.clone())
-      {
-        return;
-      }
-      let FunctionImplementationKind::Composite(implementation) =
-        closure.implementation.clone()
-      else {
-        return;
-      };
-      let Some((scope_param_name, _)) =
-        implementation.read().unwrap().arg_names.last().cloned()
-      else {
-        return;
-      };
-      (scope_param_name, implementation)
-    };
-    // For an access chain rooted at the scope parameter, returns the name of
-    // the captured variable being accessed (the field directly on the scope).
-    let scope_rooted_capture_name = |exp: &TypedExp| -> Option<Arc<str>> {
-      let mut field: Option<Arc<str>> = None;
-      let mut current = exp;
-      loop {
-        match &current.kind {
-          ExpKind::Access(accessor, inner) => {
-            if let Accessor::Field(name) = accessor {
-              field = Some(name.clone());
-            }
-            current = inner;
-          }
-          ExpKind::Name(name) => {
-            return (*name == scope_param_name)
-              .then(|| field.unwrap_or_else(|| name.clone()));
-          }
-          _ => return None,
-        }
-      }
-    };
-    let implementation = implementation.read().unwrap();
-    let ExpKind::Function(_, body) = &implementation.expression.kind else {
-      return;
-    };
-    body
-      .walk(&mut |exp| {
-        if let ExpKind::Application(applied_f, args) = &exp.kind
-          && let TypeState::Known(Type::Function(applied_signature)) =
-            &applied_f.data.kind
-        {
-          let param_ownerships: Vec<Ownership> = if let Some(applied_ancestor) =
-            &applied_signature.abstract_ancestor
-          {
-            applied_ancestor
-              .read()
-              .unwrap()
-              .arg_types
-              .iter()
-              .map(|(_, ownership)| *ownership)
-              .collect()
-          } else {
-            applied_signature
-              .args
-              .iter()
-              .map(|(arg, _)| arg.var_type.ownership)
-              .collect()
-          };
-          for (i, arg) in args.iter().enumerate() {
-            if !matches!(
-              param_ownerships.get(i),
-              Some(Ownership::MutableReference)
-            ) {
-              continue;
-            }
-            let Some(captured_name) = scope_rooted_capture_name(arg) else {
-              continue;
-            };
-            if let Some(captured_closure) = self.closure_of_value(arg) {
-              self.check_dispatched_closure_scope_mutations(
-                captured_closure,
-                errors,
-                checked_closures,
-              );
-              continue;
-            }
-            errors.log(CompileError::new(
-              CantMutateDispatchedClosureCapture(captured_name.to_string()),
-              exp.source_trace.clone(),
-            ));
-          }
-        }
-        Ok::<bool, Never>(true)
-      })
-      .unwrap();
-  }
-  /// The closure a value is, when it is one: typed as the closure's function
-  /// type, or as its scope struct (how a closure field or a closure passed
-  /// by its scope is typed).
-  fn closure_of_value(
-    &self,
-    exp: &TypedExp,
-  ) -> Option<Arc<RwLock<AbstractFunctionSignature>>> {
-    match exp.data.kind.try_unwrap_known()? {
-      Type::Function(signature) => signature
-        .abstract_ancestor
-        .filter(|ancestor| ancestor.read().unwrap().captured_scope.is_some()),
-      Type::Struct(s) => self
-        .abstract_functions_iter()
-        .find(|f| {
-          f.read()
-            .unwrap()
-            .captured_scope
-            .as_ref()
-            .is_some_and(|scope| scope.name.0 == s.name)
-        })
-        .cloned(),
-      _ => None,
+        .add_dispatch_copy_backs(self, errors);
     }
   }
   /// Whether a struct field of this type makes the struct's WGSL
@@ -3265,6 +3115,7 @@ impl Program {
       &scope_param,
       body,
       ClosureLiftTarget::Audio,
+      |_| true,
       source_trace,
       lift,
       errors,
@@ -3525,13 +3376,7 @@ impl Program {
           if let ExpKind::Application(applied_f, args) = &exp.kind
             && let ExpKind::Name(applied_f_name) = &applied_f.kind
           {
-            let dispatched_fn_count = match &**applied_f_name {
-              "dispatch-compute-shader" => 1,
-              "dispatch-render-shaders" | "dispatch-indexed-render-shaders" => {
-                2
-              }
-              _ => 0,
-            };
+            let dispatched_fn_count = dispatched_function_count(applied_f_name);
             for arg in args.iter().take(dispatched_fn_count) {
               let Type::Function(signature) = arg.data.unwrap_known() else {
                 continue;
@@ -3604,11 +3449,13 @@ impl Program {
                 panic!("dispatched closure implementation wasn't a Function")
               };
               fn_arg_names.pop();
+              let written = body.place_writes(&scope_arg_name, 0);
               let captures = self.lift_closure_captures(
                 &scope_struct,
                 &scope_arg_name,
                 body,
                 ClosureLiftTarget::GpuDispatch,
+                |field| written.as_ref().is_none_or(|w| w.contains(field)),
                 &exp.source_trace,
                 &mut lift,
                 errors,
@@ -7960,11 +7807,11 @@ impl Program {
     if !errors.is_empty() {
       return errors;
     }
-    self.catch_dispatched_closure_scope_mutations(&mut errors);
+    self.extract_dispatched_closure_scopes(&mut errors);
     if !errors.is_empty() {
       return errors;
     }
-    self.extract_dispatched_closure_scopes(&mut errors);
+    self.add_dispatch_copy_backs(&mut errors);
     if !errors.is_empty() {
       return errors;
     }

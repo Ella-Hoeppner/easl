@@ -845,9 +845,10 @@ impl AbstractFunctionSignature {
     else {
       return false;
     };
-    arg_names
-      .get(index)
-      .is_some_and(|(param, _)| body.uses_name_only_as_callee(param))
+    let call_scoped = implementation.expression.call_scoped_closures();
+    arg_names.get(index).is_some_and(|(param, _)| {
+      body.uses_name_only_as_callee(param, &call_scoped)
+    })
   }
   /// Whether this function may write through its argument `index`: a
   /// builtin taking it by mutable reference may, a composite one when its

@@ -1,5 +1,7 @@
-; A dispatched closure can't mutate its captures — including the scopes of
-; stateful closures in a captured array (calling them would mutate them).
+; A dispatched closure can't call stateful closures in a captured array:
+; calling one mutates it through a reference to the array's element, and
+; shader code can't take a mutable reference to an element of a storage
+; array.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
     (fn []

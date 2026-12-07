@@ -745,7 +745,9 @@ pub enum CompileErrorKind {
   )]
   DrawWritesItsData(String),
   #[error(
-    "closures dispatched to the GPU cannot mutate captured variable \"{0}\""
+    "a closure dispatched to the GPU writes `{0}`, which it captured, but \
+     `{0}` can't be changed (it isn't a `@var` variable or a `@var @ref` \
+     parameter), so the write could never reach it"
   )]
   CantMutateDispatchedClosureCapture(String),
   #[error("dispatch-compute-shader expects a `@compute` function, got `@{0}`")]

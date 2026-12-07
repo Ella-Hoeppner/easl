@@ -5926,3 +5926,13 @@ impl EmulatedFunctionRecord {
     new_name
   }
 }
+
+/// How many leading arguments of the builtin `name` are functions it runs
+/// on the GPU: a dispatch's entry points.
+pub(crate) fn dispatched_function_count(name: &str) -> usize {
+  match name {
+    "dispatch-compute-shader" => 1,
+    "dispatch-render-shaders" | "dispatch-indexed-render-shaders" => 2,
+    _ => 0,
+  }
+}

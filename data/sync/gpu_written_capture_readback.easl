@@ -1,0 +1,8 @@
+; A dispatched closure writing what it captured: the capture is uploaded
+; for the dispatch, and read back right after it, when its value is copied
+; back into the captured variable.
+@cpu
+(defn main []: ()
+  (let [@var total 1u]
+    (dispatch-compute-shader (fn [] (+= total 2u)) (vec3u 1u))
+    (print total)))
