@@ -28,9 +28,9 @@ use easl::compiler::core::load_easl_program_from_file;
 use easl::compiler::program::CompilerTarget;
 use easl::external::{ExternalVarError, ExternalVars};
 use easl::interpreter::{
-  BufferUpload, CaptureIO, CpuRuntime, DrawGeometry, EvalError, EvalException,
-  FrameDriver, GpuBindingInfo, GpuEntryInfo, IOManager, MidiNoteState,
-  MidiState, Primitive, StdoutIO, Value, WindowEvent,
+  AudioStreamSettings, BufferUpload, CaptureIO, CpuRuntime, DrawGeometry,
+  EvalError, EvalException, FrameDriver, GpuBindingInfo, GpuEntryInfo,
+  IOManager, MidiNoteState, MidiState, Primitive, StdoutIO, Value, WindowEvent,
   run_program_entry_with_io_runtime_and_external_from_path,
 };
 use easl::render_settings::RenderSettings;
@@ -503,6 +503,7 @@ impl IOManager for ThreadSyncIO {
     &mut self,
     entry_name: &str,
     source: Option<AudioSource>,
+    _settings: AudioStreamSettings,
   ) -> Result<(), EvalError> {
     match source {
       Some(AudioSource::Bytecode {

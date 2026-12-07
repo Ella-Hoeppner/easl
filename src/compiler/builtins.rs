@@ -3073,6 +3073,28 @@ fn shader_dispatch_functions() -> Vec<AbstractFunctionSignature> {
       },
       ..Default::default()
     },
+    // Sets how many frames each audio batch (one device callback) holds,
+    // for the output and input streams `start-audio` and `start-listening`
+    // open: smaller batches answer input sooner, at more per-batch
+    // overhead. A device clamps it to the sizes it supports; without it,
+    // streams use 512-frame batches. A runtime error after either has
+    // run. Main-thread only; carries `Window` so a statement-position call
+    // isn't pruned.
+    AbstractFunctionSignature {
+      name: "set-audio-batch-size".into(),
+      arg_types: vec![AbstractType::Type(Type::U32).owned()],
+      return_type: AbstractType::Unit,
+      implementation: FunctionImplementationKind::Builtin {
+        effect_type: vec![
+          Effect::Window,
+          Effect::CPUExclusiveFunction("set-audio-batch-size".into()),
+        ]
+        .into(),
+        target_configuration: FunctionTargetConfiguration::Default,
+        target_specific_emulations: HashSet::new(),
+      },
+      ..Default::default()
+    },
     // Begin real-time audio capture. `start-listening` uses the system
     // default input device (usually the microphone); `start-listening-from`
     // selects a device by name substring (e.g. a line-in / audio jack).

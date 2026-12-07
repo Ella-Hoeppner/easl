@@ -4,7 +4,7 @@ use easl::render_settings::RenderSettings;
 use easl::{
   audio::AudioSource,
   interpreter::{
-    BufferUpload, DrawGeometry, EvalError, FrameDriver, IOManager, MidiState,
+    AudioStreamSettings, BufferUpload, DrawGeometry, EvalError, FrameDriver, IOManager, MidiState,
     StdoutIO, TextureHandle, UserspaceEvalError, WindowEvent,
   },
   thread_sync::AtomicWords,
@@ -242,10 +242,13 @@ impl IOManager for WebIO {
     crate::audio::reset_time();
   }
 
+  /// An audio worklet always renders 128-frame batches, so the batch size
+  /// a program sets doesn't change them.
   fn start_audio(
     &mut self,
     entry_name: &str,
     source: Option<AudioSource>,
+    _settings: AudioStreamSettings,
   ) -> Result<(), EvalError> {
     crate::audio::start(entry_name, source)
       .map_err(|e| UserspaceEvalError::AudioRuntimeError(e).into())

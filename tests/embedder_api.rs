@@ -12,10 +12,10 @@ use easl::{
   compiler::{error::ErrorLog, program::Program, types::Type},
   external::ExternalVars,
   interpreter::{
-    BufferUpload, CpuRuntime, DrawGeometry, EvalError, EvalException,
-    FrameDriver, GpuBindingInfo, GpuEntryInfo, IOManager, MidiState, Primitive,
-    StdoutIO, TextureHandle, UserspaceEvalError, Value, WindowEvent,
-    run_program_entry_with_io_runtime_and_external_from_path,
+    AudioStreamSettings, BufferUpload, CpuRuntime, DrawGeometry, EvalError,
+    EvalException, FrameDriver, GpuBindingInfo, GpuEntryInfo, IOManager,
+    MidiState, Primitive, StdoutIO, TextureHandle, UserspaceEvalError, Value,
+    WindowEvent, run_program_entry_with_io_runtime_and_external_from_path,
   },
   load_easl_program_from_file,
   parse::EaslMultiDocument,
@@ -109,6 +109,7 @@ mod pistomp {
     entry: GpuEntryInfo,
     texture: TextureHandle,
     settings: RenderSettings,
+    audio_settings: AudioStreamSettings,
   ) {
   }
 }

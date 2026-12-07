@@ -75,8 +75,15 @@ fn parse_events(txt: &str, name: &str) -> Vec<IOEvent> {
       } else if line == "close-window" {
         IOEvent::CloseWindow
       } else if let Some(rest) = line.strip_prefix("start-audio ") {
+        let (entry, batch_frames) = match rest.split_once(" batch-size ") {
+          Some((entry, frames)) => {
+            (entry, Some(frames.parse().expect("batch size")))
+          }
+          None => (rest, None),
+        };
         IOEvent::StartAudio {
-          entry: rest.to_string(),
+          entry: entry.to_string(),
+          batch_frames,
         }
       } else {
         panic!("{name}: unknown event format: {line:?}");
@@ -178,6 +185,7 @@ window_test!(spawn_window_captured_scope);
 window_test!(spawn_window_named_closure);
 window_test!(print_string);
 window_test!(start_audio);
+window_test!(audio_batch_size);
 window_test!(window_info_shared_helper);
 window_test!(dynamic_array_closure_frames);
 window_test!(midi_out);

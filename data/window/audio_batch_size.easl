@@ -1,0 +1,14 @@
+; The batch size a program sets reaches the host with `start-audio`, the
+; same on every call.
+@audio
+(defn my-audio []: f32
+  (sin (* 440. (audio-time))))
+
+@cpu
+(defn main []
+  (set-audio-batch-size 32u)
+  (set-audio-batch-size 64u)
+  (spawn-window (fn []
+                  (start-audio my-audio)
+                  (start-audio my-audio)
+                  (close-window))))

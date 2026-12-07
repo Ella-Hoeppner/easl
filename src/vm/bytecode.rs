@@ -1046,6 +1046,11 @@ pub(crate) enum HostOp {
   StartListening {
     device_slot: Option<u16>,
   },
+  /// `(set-audio-batch-size frames)`: `frames_slot` holds the `u32` frame
+  /// count.
+  SetAudioBatchSize {
+    frames_slot: u16,
+  },
   /// `(listenable-sources)`: build a `[String]` of the available input
   /// device names (sorted) as a fresh heap cell, writing its id to `dest`.
   ListenableSources {

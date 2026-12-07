@@ -1243,6 +1243,12 @@ error_test!(
   )
 );
 error_test!(
+  audio_batch_size_in_audio_failure,
+  CompileErrorKind::CPUExclusiveFunctionInAudioFunction(
+    "set-audio-batch-size".to_string()
+  )
+);
+error_test!(
   midi_sysex_in_audio,
   CompileErrorKind::CPUExclusiveFunctionInAudioFunction(
     "send-midi-sysex".to_string()

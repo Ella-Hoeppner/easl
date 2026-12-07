@@ -1,0 +1,7 @@
+; The audio streams keep the batch size they were opened at, so setting it
+; after `start-listening` (or `start-audio`) is an error.
+@cpu
+(defn main []
+  (set-audio-batch-size 32u)
+  (start-listening)
+  (set-audio-batch-size 64u))

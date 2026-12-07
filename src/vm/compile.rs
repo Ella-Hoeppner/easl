@@ -4447,6 +4447,13 @@ impl TypedExp {
         });
         Some(None)
       }
+      "set-audio-batch-size" => {
+        let frames_slot = args[0]
+          .compile_to_bytecode(CompilePosition::Value, state)
+          .expect("set-audio-batch-size frame count produced no value");
+        state.emit_host_op(HostOp::SetAudioBatchSize { frames_slot });
+        Some(None)
+      }
       "listenable-sources" => {
         let dest = state.take_stack_slot(1);
         state.emit_host_op(HostOp::ListenableSources { dest });

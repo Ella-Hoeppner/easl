@@ -166,6 +166,12 @@ pub enum UserspaceEvalError {
   AudioSourceMissing,
   #[error("Audio runtime error: {0}")]
   AudioRuntimeError(String),
+  #[error(
+    "`set-audio-batch-size` was called after `start-audio` or \
+     `start-listening`. Call it before either: the audio streams are \
+     opened at the batch size set when they start"
+  )]
+  AudioBatchSizeAfterStart,
   #[error("No `@cpu` entry point found")]
   NoCpuEntryPoint,
   #[error("Multiple `@cpu` entry points found, must specify a particular one")]
@@ -2529,9 +2535,10 @@ fn apply_builtin_fn<IO: IOManager>(
           env.publish_shared_globals(participant::AUDIO);
           *shared_table = Some(env.shared_table.clone());
         }
+        let settings = env.start_audio_stream();
         env
           .io
-          .start_audio(&entry_name, source)
+          .start_audio(&entry_name, source, settings)
           .map_err(EvalException::Error)?;
         Ok(Value::Unit)
       }
@@ -2838,6 +2845,13 @@ fn apply_builtin_fn<IO: IOManager>(
       env.io.reset_audio_time();
       Ok(Value::Unit)
     }
+    "set-audio-batch-size" => {
+      let Value::Prim(Primitive::U32(frames)) = args[0].0 else {
+        panic!("set-audio-batch-size: expected a u32 frame count")
+      };
+      env.set_audio_batch_size(frames)?;
+      Ok(Value::Unit)
+    }
     "select-midi-output" => {
       let Value::String(name) = &args[0].0 else {
         panic!("select-midi-output: expected string port name")
@@ -2854,14 +2868,16 @@ fn apply_builtin_fn<IO: IOManager>(
         .collect(),
     )),
     "start-listening" => {
-      env.io.start_audio_input(None)?;
+      let settings = env.start_audio_stream();
+      env.io.start_audio_input(None, settings)?;
       Ok(Value::Unit)
     }
     "start-listening-from" => {
       let Value::String(device) = &args[0].0 else {
         panic!("start-listening-from: expected string device name")
       };
-      env.io.start_audio_input(Some(device.as_str()))?;
+      let settings = env.start_audio_stream();
+      env.io.start_audio_input(Some(device.as_str()), settings)?;
       Ok(Value::Unit)
     }
     "listenable-sources" => Ok(Value::Array(
@@ -3827,6 +3843,8 @@ pub enum IOEvent {
   },
   StartAudio {
     entry: String,
+    /// The batch size the program set, if it set one.
+    batch_frames: Option<u32>,
   },
   /// A MIDI message sent from the main thread, its bytes status first.
   MidiOut(Vec<u8>),
@@ -4548,6 +4566,19 @@ impl<IO: IOManager> FrameDriver for AstFrameDriver<'_, IO> {
   }
 }
 
+/// How a program asks the host to open its audio streams: what it set
+/// before its first `start-audio` or `start-listening` (`set-audio-batch-size`).
+/// A host that opens real devices requests these from them; one that
+/// doesn't (tests, an embedder running its own audio engine) may ignore
+/// them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AudioStreamSettings {
+  /// The frames per batch (one device callback) to request, or `None` when
+  /// the program didn't set one (a native stream then requests 512). A
+  /// device clamps it to the sizes it supports.
+  pub batch_frames: Option<u32>,
+}
+
 pub trait IOManager: Sized {
   fn println(&mut self, s: &str);
   /// `vert`/`frag` are dense GPU entry ids (see `GpuEntryInfo`); the name
@@ -4791,7 +4822,8 @@ pub trait IOManager: Sized {
   /// audio thread). `source` is `None` when the run was started without
   /// audio support; IO managers that do real audio playback should return
   /// `AudioSourceMissing` in that case, while testing managers (e.g.
-  /// `StringIO`) may simply record the event.
+  /// `StringIO`) may simply record the event. `settings` is how the program
+  /// asks for its streams to be opened, the same on every call of a run.
   /// Default: not supported (returns an error). Overridden by IO managers
   /// that actually link to an audio backend.
   #[cfg(feature = "window")]
@@ -4799,6 +4831,7 @@ pub trait IOManager: Sized {
     &mut self,
     _entry_name: &str,
     _source: Option<crate::audio::AudioSource>,
+    _settings: AudioStreamSettings,
   ) -> Result<(), EvalError> {
     Err(
       UserspaceEvalError::AudioRuntimeError(
@@ -4816,9 +4849,11 @@ pub trait IOManager: Sized {
   /// `start-listening` / `start-listening-from`). Default: a no-op — only
   /// IO managers that actually link an audio backend (`StdoutIO`) open a
   /// real capture stream, so test managers never touch an input device.
+  /// `settings` is as for `start_audio`.
   fn start_audio_input(
     &mut self,
     _device: Option<&str>,
+    _settings: AudioStreamSettings,
   ) -> Result<(), EvalError> {
     Ok(())
   }
@@ -5285,6 +5320,7 @@ impl IOManager for StdoutIO {
     &mut self,
     entry_name: &str,
     source: Option<crate::audio::AudioSource>,
+    settings: AudioStreamSettings,
   ) -> Result<(), EvalError> {
     let Some(source) = source else {
       // Repeated call: the audio source was already consumed on the first
@@ -5310,6 +5346,7 @@ impl IOManager for StdoutIO {
         program,
         function_names,
         shared_table,
+        settings,
       )
       .map_err(|e| UserspaceEvalError::AudioRuntimeError(e).into()),
       crate::audio::AudioSource::C(c_source) => {
@@ -5326,8 +5363,9 @@ impl IOManager for StdoutIO {
   fn start_audio_input(
     &mut self,
     device: Option<&str>,
+    settings: AudioStreamSettings,
   ) -> Result<(), EvalError> {
-    crate::audio::start_audio_input(device)
+    crate::audio::start_audio_input(device, settings)
       .map_err(|e| UserspaceEvalError::AudioRuntimeError(e).into())
   }
   #[cfg(feature = "window")]
@@ -5495,9 +5533,11 @@ impl IOManager for StringIO {
     &mut self,
     entry_name: &str,
     _source: Option<crate::audio::AudioSource>,
+    settings: AudioStreamSettings,
   ) -> Result<(), EvalError> {
     self.events.push(IOEvent::StartAudio {
       entry: entry_name.to_string(),
+      batch_frames: settings.batch_frames,
     });
     Ok(())
   }
@@ -5505,6 +5545,7 @@ impl IOManager for StringIO {
   fn start_audio(&mut self, entry_name: &str) -> Result<(), EvalError> {
     self.events.push(IOEvent::StartAudio {
       entry: entry_name.to_string(),
+      batch_frames: None,
     });
     Ok(())
   }
@@ -5850,6 +5891,7 @@ impl IOManager for CaptureIO {
     &mut self,
     _entry_name: &str,
     _source: Option<crate::audio::AudioSource>,
+    _settings: AudioStreamSettings,
   ) -> Result<(), EvalError> {
     Ok(())
   }
@@ -5914,6 +5956,12 @@ pub struct EvaluationEnvironment<IO: IOManager> {
   /// The render settings subsequent draws record (`set-blend-mode`, …).
   /// They persist, across frames too, until changed.
   render_settings: RenderSettings,
+  /// How the program asks for its audio streams to be opened, passed to the
+  /// IO manager when they start.
+  audio_settings: AudioStreamSettings,
+  /// Whether `start-audio` or `start-listening` has run, after which the
+  /// audio settings can't change.
+  audio_streams_started: bool,
   /// Host-side video decoders, keyed by the `_source` index in a `Video`
   /// value (see `video::VideoRegistry`). Main-thread only — a decoder can't
   /// cross to the audio thread, and `Video` is CPU-exclusive.
@@ -6038,6 +6086,21 @@ impl EnvironmentSpec {
 }
 
 impl<IO: IOManager> EvaluationEnvironment<IO> {
+  /// `(set-audio-batch-size frames)`: an error once the audio streams have
+  /// started, since they keep the batch size they were opened at.
+  fn set_audio_batch_size(&mut self, frames: u32) -> Result<(), EvalError> {
+    if self.audio_streams_started {
+      return Err(UserspaceEvalError::AudioBatchSizeAfterStart.into());
+    }
+    self.audio_settings.batch_frames = Some(frames);
+    Ok(())
+  }
+  /// The settings for an audio stream starting now (`start-audio`,
+  /// `start-listening`), which fixes them for the rest of the run.
+  fn start_audio_stream(&mut self) -> AudioStreamSettings {
+    self.audio_streams_started = true;
+    self.audio_settings
+  }
   pub(crate) fn from_program(
     program: Program,
     io: IO,
@@ -6222,6 +6285,8 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
       buffer_states,
       current_render_target: None,
       render_settings: RenderSettings::default(),
+      audio_settings: AudioStreamSettings::default(),
+      audio_streams_started: false,
       video: VideoRegistry::new(),
       #[cfg(feature = "window")]
       audio_source,
@@ -10145,7 +10210,8 @@ fn vm_host_call<IO: IOManager>(
           );
           *shared_table = Some(table);
         }
-        env.io.start_audio(&entry_name, source)?;
+        let settings = env.start_audio_stream();
+        env.io.start_audio(&entry_name, source, settings)?;
       }
       #[cfg(not(feature = "window"))]
       {
@@ -10157,7 +10223,11 @@ fn vm_host_call<IO: IOManager>(
       let device = device_slot.map(|slot| {
         words_to_string(heap_string_words(heap, stack[slot as usize]))
       });
-      env.io.start_audio_input(device.as_deref())?;
+      let settings = env.start_audio_stream();
+      env.io.start_audio_input(device.as_deref(), settings)?;
+    }
+    HostOp::SetAudioBatchSize { frames_slot } => {
+      env.set_audio_batch_size(stack[*frames_slot as usize])?;
     }
     HostOp::SendMidiSysex { data_slot } => {
       let data = match heap_index(stack[*data_slot as usize])

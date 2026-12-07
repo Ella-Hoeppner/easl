@@ -18,8 +18,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleRate, SizedSample};
+use cpal::{
+  BufferSize, FromSample, SampleRate, SizedSample, SupportedBufferSize,
+};
 
+use crate::interpreter::AudioStreamSettings;
 use crate::midi_out::MidiMessage;
 use crate::thread_sync::{ThreadSharedTable, participant};
 use crate::vm::bytecode::{BytecodeProgram, Code};
@@ -108,13 +111,16 @@ struct VmStreamState {
   stopped: Arc<AtomicBool>,
   /// The running program as compiled, to start it over.
   restart: AudioRestart,
+  /// The settings the stream was opened with. A program asking for others
+  /// gets a stream opened with them.
+  settings: AudioStreamSettings,
 }
 
 /// Active audio thread state. The cpal stream is `!Send`, so we stash it in a
 /// Mutex on the thread that created it and never actually move it across
 /// threads — the mutex is just a one-time-init slot.
 struct AudioState {
-  _stream: cpal::Stream,
+  stream: cpal::Stream,
   vm: Option<VmStreamState>,
   #[cfg(feature = "c_audio")]
   c: Option<c_audio::CAudioState>,
@@ -212,10 +218,12 @@ pub fn query_output_sample_rate() -> Option<f32> {
 /// Set up a cpal output stream whose callback hands the whole interleaved
 /// output buffer to `batch_fn` as `(output, channels, rate)`, opened on
 /// the device's preferred config (whose rate `query_output_sample_rate`
-/// reports). Returns the playing `Stream`, which must be kept alive: here
-/// it's stored in `AUDIO_STATE`, and embedders running their own audio
-/// engine on easl's device handling (like easl-studio) keep it themselves.
+/// reports) with `settings`' batch size. Returns the playing `Stream`,
+/// which must be kept alive: here it's stored in `AUDIO_STATE`, and
+/// embedders running their own audio engine on easl's device handling
+/// (like easl-studio) keep it themselves.
 pub fn build_audio_stream_batched<F>(
+  settings: AudioStreamSettings,
   batch_fn: F,
 ) -> Result<cpal::Stream, String>
 where
@@ -225,7 +233,7 @@ where
   let sample_format = supported.sample_format();
   let channels = supported.channels() as usize;
   let rate = supported.sample_rate().0 as f32;
-  let config: cpal::StreamConfig = supported.into();
+  let config = stream_config(&supported, settings, "output");
   let stream = build_output_stream_in_format(
     &device,
     &config,
@@ -238,6 +246,49 @@ where
     .play()
     .map_err(|e| format!("start audio playback: {e}"))?;
   Ok(stream)
+}
+
+/// The batch size of a stream opened without one set: what devices give by
+/// default. It's requested rather than left to the device because a
+/// device keeps the last size its process asked for (CoreAudio does), so a
+/// `--watch` reload that stops setting one would keep the old size.
+const DEFAULT_AUDIO_BATCH_FRAMES: u32 = 512;
+
+/// The config to open a stream on a device whose preferred config is
+/// `supported`: that config, with the batch size `settings` asks for (or
+/// `DEFAULT_AUDIO_BATCH_FRAMES`) clamped to the sizes the device supports
+/// (`direction` names the stream in the note saying so). A device that
+/// doesn't report its sizes gets its default.
+fn stream_config(
+  supported: &cpal::SupportedStreamConfig,
+  settings: AudioStreamSettings,
+  direction: &str,
+) -> cpal::StreamConfig {
+  let mut config: cpal::StreamConfig = supported.config();
+  let frames = settings.batch_frames.unwrap_or(DEFAULT_AUDIO_BATCH_FRAMES);
+  match *supported.buffer_size() {
+    SupportedBufferSize::Range { min, max } => {
+      let clamped = frames.clamp(min, max);
+      if clamped != frames && settings.batch_frames.is_some() {
+        eprintln!(
+          "Note: the audio {direction} device supports batches of {min} to \
+           {max} frames, so it uses {clamped}-frame batches rather than \
+           {frames}"
+        );
+      }
+      config.buffer_size = BufferSize::Fixed(clamped);
+    }
+    SupportedBufferSize::Unknown => {
+      if settings.batch_frames.is_some() {
+        eprintln!(
+          "Note: the audio {direction} device doesn't report the batch \
+           sizes it supports, so it uses its default rather than \
+           {frames}-frame batches"
+        );
+      }
+    }
+  }
+  config
 }
 
 /// Builds the output stream in the device's sample format. f32 devices
@@ -458,8 +509,13 @@ fn audio_input_ring() -> &'static Arc<Mutex<CapturedInput>> {
 /// stops the old one.
 struct AudioInputState {
   stream: cpal::Stream,
-  /// The device's name and the config the stream was opened with.
-  source: (Option<String>, cpal::SupportedStreamConfig),
+  /// The device's name, its config, and the settings the stream was opened
+  /// with.
+  source: (
+    Option<String>,
+    cpal::SupportedStreamConfig,
+    AudioStreamSettings,
+  ),
   /// Set when the stream reports an error (its device disconnected), after
   /// which it delivers nothing.
   failed: Arc<AtomicBool>,
@@ -535,17 +591,21 @@ fn resolve_input_device(name: Option<&str>) -> Result<cpal::Device, String> {
 /// Starts (or replaces) the real-time audio-input capture stream. `None`
 /// uses the system default input device (typically the microphone); a name
 /// selects a specific device by substring (e.g. a line-in / audio jack).
-/// Incoming frames, every channel kept, are pushed into the shared ring
-/// that `(audio-input)` reads.
-pub fn start_audio_input(device_name: Option<&str>) -> Result<(), String> {
+/// The stream is opened with `settings`' batch size. Incoming frames, every
+/// channel kept, are pushed into the shared ring that `(audio-input)`
+/// reads.
+pub fn start_audio_input(
+  device_name: Option<&str>,
+  settings: AudioStreamSettings,
+) -> Result<(), String> {
   let device = resolve_input_device(device_name)?;
   let supported = device
     .default_input_config()
     .map_err(|e| format!("query default audio input config: {e}"))?;
-  // A stream already capturing this device with this config is kept (a
-  // reload's `start-listening`): restarting it would drop the input for
-  // the new stream's startup, about a tenth of a second.
-  let source = (device.name().ok(), supported.clone());
+  // A stream already capturing this device with this config and these
+  // settings is kept (a reload's `start-listening`): restarting it would
+  // drop the input for the new stream's startup, about a tenth of a second.
+  let source = (device.name().ok(), supported.clone(), settings);
   if AUDIO_INPUT_STREAM
     .lock()
     .unwrap()
@@ -558,7 +618,7 @@ pub fn start_audio_input(device_name: Option<&str>) -> Result<(), String> {
   }
   let sample_format = supported.sample_format();
   let channels = supported.channels() as usize;
-  let config: cpal::StreamConfig = supported.into();
+  let config = stream_config(&supported, settings, "input");
   let ring = audio_input_ring().clone();
   // The old stream is paused, not just dropped: for an input device other
   // than the system default, cpal (0.15) keeps a stream alive through the
@@ -668,16 +728,19 @@ where
 {
   let mut sample_fn = sample_fn;
   let mut sample_index: u64 = 0;
-  build_audio_stream_batched(move |output, channels, rate| {
-    for frame in output.chunks_mut(channels) {
-      let t = sample_index as f32 / rate;
-      sample_index = sample_index.wrapping_add(1);
-      let sample = sample_fn(t, rate).clamp(-1.0, 1.0);
-      for s in frame.iter_mut() {
-        *s = sample;
+  build_audio_stream_batched(
+    AudioStreamSettings::default(),
+    move |output, channels, rate| {
+      for frame in output.chunks_mut(channels) {
+        let t = sample_index as f32 / rate;
+        sample_index = sample_index.wrapping_add(1);
+        let sample = sample_fn(t, rate).clamp(-1.0, 1.0);
+        for s in frame.iter_mut() {
+          *s = sample;
+        }
       }
-    }
-  })
+    },
+  )
 }
 
 /// One audio thread's iteration engine: the compiled bytecode replica plus
@@ -1065,12 +1128,15 @@ impl VmAudioDriver {
 /// makes the CLI's `--watch` reload work for audio: each reload compiles a
 /// fresh program whose first `start-audio` call lands here with a fresh
 /// source, and the running stream switches to it without being torn down
-/// and rebuilt (no device re-open, no gap in playback).
+/// and rebuilt (no device re-open, no gap in playback) — unless the
+/// program asks for different `settings` than the stream was opened with,
+/// which take a new stream.
 pub fn start_audio_thread_vm(
   entry_name: &str,
   program: BytecodeProgram,
   function_names: Vec<Arc<str>>,
   shared_table: Option<Arc<ThreadSharedTable>>,
+  settings: AudioStreamSettings,
 ) -> Result<(), String> {
   // The MIDI sender starts here, on the main thread, rather than at the
   // audio thread's first send.
@@ -1090,6 +1156,17 @@ pub fn start_audio_thread_vm(
       );
       return Ok(());
     };
+    if vm.settings != settings {
+      // The old stream is paused before it's dropped, so it stops at once
+      // even if cpal keeps it alive (see `start_audio_input`).
+      if let Some(old) = state_lock.take() {
+        let _ = old.stream.pause();
+      }
+    }
+  }
+  if let Some(state) = state_lock.as_mut()
+    && let Some(vm) = state.vm.as_mut()
+  {
     vm.current_entry = entry_name.into();
     vm.function_names = function_names;
     vm.restart = restart;
@@ -1105,7 +1182,7 @@ pub fn start_audio_thread_vm(
   let cb_reset_time = reset_time.clone();
   let stopped = Arc::new(AtomicBool::new(false));
   let cb_stopped = stopped.clone();
-  let stream = build_audio_stream_batched(move |output, channels, rate| {
+  let batch = move |output: &mut [f32], channels: usize, rate: f32| {
     // Apply any pending swap first, so it takes effect at a batch
     // boundary. `try_lock` only: if the main thread happens to be
     // mid-insert, run the old driver one more batch rather than blocking
@@ -1148,9 +1225,10 @@ pub fn start_audio_thread_vm(
     if driver.take_stop() {
       cb_stopped.store(true, Ordering::Relaxed);
     }
-  })?;
+  };
+  let stream = build_audio_stream_batched(settings, batch)?;
   *state_lock = Some(AudioState {
-    _stream: stream,
+    stream,
     vm: Some(VmStreamState {
       mailbox,
       current_entry: entry_name.into(),
@@ -1158,6 +1236,7 @@ pub fn start_audio_thread_vm(
       reset_time,
       stopped,
       restart,
+      settings,
     }),
     #[cfg(feature = "c_audio")]
     c: None,
@@ -1414,7 +1493,7 @@ mod c_audio {
     let stream = build_audio_stream(sample_fn)?;
     let counter = Arc::new(AtomicU64::new(0));
     *state_lock = Some(AudioState {
-      _stream: stream,
+      stream,
       vm: None,
       c: Some(CAudioState {
         _lib: lib,
@@ -1508,5 +1587,57 @@ mod audio_input_frames_tests {
         input.frames.samples.len()
       );
     }
+  }
+}
+
+#[cfg(test)]
+mod stream_config_tests {
+  use cpal::{
+    BufferSize, SampleFormat, SampleRate, SupportedBufferSize,
+    SupportedStreamConfig,
+  };
+
+  use super::stream_config;
+  use crate::interpreter::AudioStreamSettings;
+
+  fn device(buffer_size: SupportedBufferSize) -> SupportedStreamConfig {
+    SupportedStreamConfig::new(
+      2,
+      SampleRate(48_000),
+      buffer_size,
+      SampleFormat::F32,
+    )
+  }
+
+  fn batch(frames: Option<u32>) -> AudioStreamSettings {
+    AudioStreamSettings {
+      batch_frames: frames,
+    }
+  }
+
+  /// A stream asks for the batch size the program set, or 512 frames,
+  /// clamped to the device's range; on a device that doesn't report its
+  /// range, it takes the device's default.
+  #[test]
+  fn batch_sizes_are_clamped() {
+    let ranged = device(SupportedBufferSize::Range { min: 15, max: 4096 });
+    let opened = |supported, frames| {
+      stream_config(supported, batch(frames), "output").buffer_size
+    };
+    assert_eq!(opened(&ranged, None), BufferSize::Fixed(512));
+    let large = device(SupportedBufferSize::Range {
+      min: 1024,
+      max: 4096,
+    });
+    assert_eq!(opened(&large, None), BufferSize::Fixed(1024));
+    assert_eq!(opened(&ranged, Some(64)), BufferSize::Fixed(64));
+    assert_eq!(opened(&ranged, Some(1)), BufferSize::Fixed(15));
+    assert_eq!(opened(&ranged, Some(0)), BufferSize::Fixed(15));
+    assert_eq!(opened(&ranged, Some(10_000)), BufferSize::Fixed(4096));
+    let unknown = device(SupportedBufferSize::Unknown);
+    assert_eq!(opened(&unknown, Some(64)), BufferSize::Default);
+    assert_eq!(opened(&unknown, None), BufferSize::Default);
+    let config = stream_config(&ranged, batch(Some(64)), "output");
+    assert_eq!((config.channels, config.sample_rate.0), (2, 48_000));
   }
 }

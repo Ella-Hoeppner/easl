@@ -1,0 +1,11 @@
+; The batch size is set on the main thread, before the audio streams open:
+; audio code can't set it.
+@audio
+(defn f []: f32
+  (set-audio-batch-size 32u)
+  (audio-time))
+
+@cpu
+(defn main []
+  (start-audio f)
+  (spawn-window (fn [] ())))
