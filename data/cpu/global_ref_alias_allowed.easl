@@ -1,0 +1,36 @@
+; Passing a reference into a global stays fine when the function doesn't
+; see the global two ways: it only reads both the reference and the global,
+; uses only the reference, uses a different global, gets a copy instead, or
+; reads the length of an array whose element it holds (an element can't
+; change the length).
+(var grid: [[u32]])
+(var other: [u32])
+
+(defn sum-both [@ref row: [u32]]: u32
+  (+ (row 0u) ((grid 1u) 0u)))
+
+(defn set-first [@var @ref row: [u32] value: u32]
+  (= (row 0u) value))
+
+(defn set-through-helper [@var @ref row: [u32]]
+  (set-first row 8u))
+
+(defn copy-from-other [@var @ref row: [u32]]
+  (= (row 1u) (other 0u)))
+
+(defn write-grid-from-copy [row: [u32]]
+  (= ((grid 1u) 1u) (+ (row 0u) 100u)))
+
+(defn bump-with-count [@var @ref row: [u32]]
+  (+= (row 0u) (array-length grid)))
+
+@cpu
+(defn main []
+  (= grid ~[~[1u 2u] ~[3u 4u]])
+  (= other ~[9u])
+  (print (sum-both (grid 0u)))
+  (set-through-helper (grid 0u))
+  (copy-from-other (grid 0u))
+  (write-grid-from-copy (grid 0u))
+  (bump-with-count (grid 1u))
+  (print grid))

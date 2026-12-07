@@ -1445,6 +1445,41 @@ error_test!(
   CompileErrorKind::UseOfVariableCapturedByLetClosure("x".to_string()),
 );
 error_test!(
+  global_ref_alias_failure,
+  CompileErrorKind::AliasedGlobalRefArg(
+    "reads-global".to_string(),
+    "read-after-write".to_string()
+  ),
+  CompileErrorKind::AliasedGlobalRefArg(
+    "writes-global".to_string(),
+    "write-other".to_string()
+  ),
+  CompileErrorKind::AliasedGlobalRefArg(
+    "immutable-ref".to_string(),
+    "read-while-writing".to_string()
+  ),
+  CompileErrorKind::AliasedGlobalRefArg(
+    "transitive".to_string(),
+    "write-then-peek".to_string()
+  ),
+  CompileErrorKind::AliasedGlobalRefArg(
+    "whole-length".to_string(),
+    "grow".to_string()
+  ),
+  CompileErrorKind::AliasedGlobalRefArg(
+    "closure-arg".to_string(),
+    "with-row".to_string()
+  ),
+  CompileErrorKind::AliasedGlobalRefArg(
+    "settings".to_string(),
+    "bump-count".to_string()
+  ),
+  CompileErrorKind::AliasedGlobalRefArg(
+    "drawn".to_string(),
+    "draw-row".to_string()
+  )
+);
+error_test!(
   call_scoped_closure_aliasing_failure,
   CompileErrorKind::CapturedVariableAliasedInCall("count".to_string()),
   CompileErrorKind::CapturedVariableAliasedInCall("total".to_string()),

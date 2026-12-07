@@ -187,6 +187,7 @@ cpu_test!(multi_value_variants_generic);
 cpu_test!(const_generic_struct_payload);
 cpu_test!(match_payload_snapshot);
 cpu_test!(call_scoped_closures);
+cpu_test!(global_ref_alias_allowed);
 cpu_test!(pure_initializers);
 cpu_test!(sample_rate_setting);
 cpu_test!(nary_mixed_arithmetic);

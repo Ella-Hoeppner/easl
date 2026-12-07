@@ -1,0 +1,71 @@
+; A function passed a reference into a global can't also use that global
+; itself: it would see the global two ways at once (the reference is a
+; copy written back at return). Each case uses its own global.
+(struct Settings
+  count: u32
+  scale: f32)
+
+(var reads-global: [[u32]])
+(var writes-global: [[u32]])
+(var immutable-ref: [[u32]])
+(var transitive: [[u32]])
+(var whole-length: [u32])
+(var closure-arg: [[u32]])
+(var settings: Settings)
+(var drawn: [[u32]])
+(var out: [4: u32])
+
+; A mutable reference, read through the global.
+(defn read-after-write [@var @ref row: [u32]]
+  (= (row 0u) 7u)
+  (print reads-global))
+
+; A mutable reference, another element written through the global.
+(defn write-other [@var @ref row: [u32]]
+  (= (row 0u) 1u)
+  (= ((writes-global 1u) 0u) 2u))
+
+; A read-only reference to what the function writes through the global.
+(defn read-while-writing [@ref row: [u32]]: u32
+  (= ((immutable-ref 0u) 0u) 3u)
+  (row 0u))
+
+; The global used by a function the callee calls.
+(defn peek-transitive []: u32
+  ((transitive 0u) 0u))
+
+(defn write-then-peek [@var @ref row: [u32]]: u32
+  (= (row 0u) 4u)
+  (peek-transitive))
+
+; A mutable reference to a whole array, its length read through the global.
+(defn grow [@var @ref values: [u32]]: u32
+  (= values (push values 1u))
+  (array-length whole-length))
+
+; A closure argument using the global, run while the reference is held.
+(defn with-row [@var @ref row: [u32] f: (Fn [] ())]
+  (= (row 0u) 5u)
+  (f))
+
+; A field of a struct global by reference, another field read directly.
+(defn bump-count [@var @ref count: u32]: f32
+  (+= count 1u)
+  settings.scale)
+
+; The sequencer's shape: a GPU closure reads the reference, and the
+; function writes the global directly.
+(defn draw-row [@var @ref row: [u32] y: u32]
+  (= ((drawn y) 0u) 1u)
+  (dispatch-compute-shader (fn [] (= (out 0u) (row 0u))) (vec3u 1u)))
+
+@cpu
+(defn main []
+  (read-after-write (reads-global 0u))
+  (write-other (writes-global 0u))
+  (print (read-while-writing (immutable-ref 0u)))
+  (print (write-then-peek (transitive 0u)))
+  (print (grow whole-length))
+  (with-row (closure-arg 0u) (fn [] (print closure-arg)))
+  (print (bump-count settings.count))
+  (draw-row (drawn 0u) 0u))

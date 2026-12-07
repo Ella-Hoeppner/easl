@@ -1527,6 +1527,98 @@ impl Program {
       }
     }
   }
+  /// Rejects a call passing a reference into a global to a function that
+  /// also uses that global itself (`AliasedGlobalRefArg`): reads it, or,
+  /// for a mutable reference, writes it, directly or through the functions
+  /// it calls (its effects). The function would see the global two ways:
+  /// through the reference, which the runtimes hold as a copy written back
+  /// at return (an element or field), and directly, so each would miss the
+  /// other's writes. A mutable reference to a whole array global also
+  /// conflicts with reading its length. Runs after closure extraction and
+  /// higher-order inlining, so a closure argument's effects are part of the
+  /// callee it's inlined into. Effects name a global only by its root, so
+  /// any field of a global conflicts with any other.
+  pub(crate) fn validate_global_ref_aliasing(&self, errors: &mut ErrorLog) {
+    let globals: HashSet<&Arc<str>> =
+      self.top_level_vars.iter().map(|v| &v.name).collect();
+    let mut memo = EffectsMemo::default();
+    for abstract_f in self.abstract_functions_iter() {
+      let abstract_f = abstract_f.read().unwrap();
+      let FunctionImplementationKind::Composite(implementation) =
+        &abstract_f.implementation
+      else {
+        continue;
+      };
+      implementation
+        .read()
+        .unwrap()
+        .expression
+        .walk(&mut |exp| {
+          let ExpKind::Application(callee, args) = &exp.kind else {
+            return Ok::<bool, Never>(true);
+          };
+          let TypeState::Known(Type::Function(signature)) = &callee.data.kind
+          else {
+            return Ok(true);
+          };
+          let Some(ancestor) = &signature.abstract_ancestor else {
+            return Ok(true);
+          };
+          let Ok(ancestor) = ancestor.try_read() else {
+            return Ok(true);
+          };
+          let FunctionImplementationKind::Composite(callee_implementation) =
+            &ancestor.implementation
+          else {
+            return Ok(true);
+          };
+          let Ok(callee_implementation) = callee_implementation.try_read()
+          else {
+            return Ok(true);
+          };
+          let mut effects = None;
+          for (i, arg) in args.iter().enumerate() {
+            let ownership = ancestor
+              .arg_types
+              .get(i)
+              .map(|(_, o)| *o)
+              .unwrap_or(Ownership::Owned);
+            if ownership == Ownership::Owned {
+              continue;
+            }
+            let Some((root, path)) = ref_arg_lvalue_path(arg) else {
+              continue;
+            };
+            if !globals.contains(&root) {
+              continue;
+            }
+            let effects = effects.get_or_insert_with(|| {
+              callee_implementation.effects_with(&mut memo)
+            });
+            let mutable = ownership == Ownership::MutableReference;
+            let conflicts = effects.0.iter().any(|effect| match effect {
+              Effect::ModifiesGlobalVar(var) => var == &root,
+              Effect::ReadsVar(var) => mutable && var == &root,
+              Effect::ReadsArrayLength(var) => {
+                mutable && path.is_empty() && var == &root
+              }
+              _ => false,
+            });
+            if conflicts {
+              errors.log(CompileError::new(
+                AliasedGlobalRefArg(
+                  display_name(&root).to_string(),
+                  display_name(&ancestor.name).to_string(),
+                ),
+                exp.source_trace.clone(),
+              ));
+            }
+          }
+          Ok(true)
+        })
+        .unwrap();
+    }
+  }
   /// Enforces the two closure-capture rules for reference arguments.
   /// (1) A closure may never capture a `MutableReference` param
   /// (`ClosureCapturesMutableRefArg`): captures are by-value snapshots,
@@ -7775,6 +7867,10 @@ impl Program {
       return errors;
     }
     self.validate_closure_state_aliasing(&mut errors);
+    if !errors.is_empty() {
+      return errors;
+    }
+    self.validate_global_ref_aliasing(&mut errors);
     if !errors.is_empty() {
       return errors;
     }

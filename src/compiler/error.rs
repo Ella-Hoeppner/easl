@@ -276,6 +276,13 @@ pub enum CompileErrorKind {
   )]
   AliasedRefArgs(String),
   #[error(
+    "`{1}` is passed a reference into the global `{0}` but also uses `{0}` \
+     itself (directly, or through what it calls), so it would see `{0}` \
+     two different ways at once. Pass a copy instead of a reference, or \
+     use only the reference inside `{1}`"
+  )]
+  AliasedGlobalRefArg(String, String),
+  #[error(
     "a closure may not capture the mutable reference argument `{0}` unless \
      it's written directly as an argument of a call (a statement of its \
      own) to a function, not a builtin, that only calls it during the \
