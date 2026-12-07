@@ -318,9 +318,11 @@ where
 // produces, the real-time output callback consumes, and they meet only
 // through a lock-guarded shared buffer.
 //
-// Input and output are independent devices at possibly different rates; no
-// resampling is done, so a mismatch shows up as pitch/latency drift. The
-// common case (both on the default device at 48kHz) lines up.
+// Input and output are independent devices on separate clocks, at possibly
+// different rates. Input piling up is dropped (see
+// `CapturedInput::take_frames`), keeping its latency at the least the two
+// streams' timing allows; no resampling is done, so a rate mismatch still
+// shows up as pitch drift.
 
 /// Max frames buffered before the input callback drops the oldest — caps
 /// latency and prevents unbounded growth when nothing is consuming (e.g.
@@ -363,21 +365,104 @@ impl AudioInputFrames {
   }
 }
 
-/// The captured input frames. Created on the first `start-listening`;
-/// shared (via `Arc`) with the input stream's callback. Its channel count
-/// is the current stream's (0 until one starts).
-static AUDIO_INPUT_RING: OnceLock<Arc<Mutex<AudioInputFrames>>> =
-  OnceLock::new();
+/// Output frames between backlog trims (about 0.17 s at 48 kHz). See
+/// `CapturedInput::take_frames`.
+const BACKLOG_WINDOW_FRAMES: usize = 8192;
 
-fn audio_input_ring() -> &'static Arc<Mutex<AudioInputFrames>> {
+/// The live capture: the frames the current input stream has delivered,
+/// which stream that is, and how much of the buffered input the output has
+/// needed lately.
+#[derive(Debug, Default)]
+struct CapturedInput {
+  frames: AudioInputFrames,
+  /// The current input stream's number. Frames from any other stream (a
+  /// replaced one still delivering) are ignored.
+  stream: u64,
+  /// The fewest frames left over after a batch took its frames, among the
+  /// batches since the last trim: input no batch needed, which only adds
+  /// latency.
+  min_leftover: Option<usize>,
+  /// Output frames taken since the last trim.
+  window_frames: usize,
+}
+
+impl CapturedInput {
+  /// Starts accepting frames from a new stream with `channels` channels,
+  /// discarding what's buffered, and returns the stream's number.
+  fn restart(&mut self, channels: usize) -> u64 {
+    self.stream += 1;
+    self.frames.channels = channels;
+    self.frames.samples.clear();
+    self.min_leftover = None;
+    self.window_frames = 0;
+    self.stream
+  }
+
+  /// Appends whole frames from input stream `stream`, if it's the current
+  /// one (see `AudioInputFrames::push_frames`).
+  fn push_frames(
+    &mut self,
+    stream: u64,
+    samples: impl IntoIterator<Item = f32>,
+    capacity: usize,
+  ) {
+    if stream == self.stream {
+      self.frames.push_frames(samples, capacity);
+    }
+  }
+
+  /// Moves the next `frames` frames into `buffer`, as
+  /// `AudioInputFrames::take_frames` does, after dropping the backlog. Input
+  /// and output run on separate clocks, so input can pile up: a stream that
+  /// started before the output, a late output batch, an input device
+  /// running fast. Once per `BACKLOG_WINDOW_FRAMES` of output, the frames
+  /// that every batch in the window left over were never needed, so the
+  /// oldest that many are dropped at once, bringing the input back to the
+  /// least latency the two streams' timing allows, at the cost of one jump
+  /// in the input. Input that keeps arriving faster than the output takes it
+  /// stays within about two windows of surplus.
+  fn take_frames(&mut self, buffer: &mut Vec<f32>, frames: usize) {
+    if self.frames.channels > 0 {
+      let available = self.frames.samples.len() / self.frames.channels;
+      let leftover = available.saturating_sub(frames);
+      let min_leftover =
+        self.min_leftover.map_or(leftover, |m| m.min(leftover));
+      self.window_frames += frames;
+      if self.window_frames >= BACKLOG_WINDOW_FRAMES {
+        self
+          .frames
+          .samples
+          .drain(..min_leftover * self.frames.channels);
+        self.min_leftover = None;
+        self.window_frames = 0;
+      } else {
+        self.min_leftover = Some(min_leftover);
+      }
+    }
+    self.frames.take_frames(buffer, frames);
+  }
+}
+
+/// The captured input. Created on the first `start-listening`; shared (via
+/// `Arc`) with the input stream's callback. Its channel count is the current
+/// stream's (0 until one starts).
+static AUDIO_INPUT_RING: OnceLock<Arc<Mutex<CapturedInput>>> = OnceLock::new();
+
+fn audio_input_ring() -> &'static Arc<Mutex<CapturedInput>> {
   AUDIO_INPUT_RING.get_or_init(Default::default)
 }
 
 /// The live capture stream, kept alive here (it's `!Send`, so — like
 /// `AudioState` — it's only ever stashed on the thread that built it).
-/// Replacing it (selecting a different device) drops the old one.
+/// Replacing it (a reload's `start-listening`, or selecting another device)
+/// stops the old one.
 struct AudioInputState {
-  _stream: cpal::Stream,
+  stream: cpal::Stream,
+  /// The device's name and the config the stream was opened with.
+  source: (Option<String>, cpal::SupportedStreamConfig),
+  /// Set when the stream reports an error (its device disconnected), after
+  /// which it delivers nothing.
+  failed: Arc<AtomicBool>,
 }
 // SAFETY: only stashed in this Mutex on the creating thread; never moved
 // across threads.
@@ -396,7 +481,7 @@ pub(crate) fn drain_audio_input(buffer: &mut Vec<f32>, frames: usize) -> usize {
   };
   let mut ring = ring.lock().unwrap();
   ring.take_frames(buffer, frames);
-  ring.channels
+  ring.frames.channels
 }
 
 /// The names of the available audio input devices, sorted alphabetically
@@ -457,24 +542,41 @@ pub fn start_audio_input(device_name: Option<&str>) -> Result<(), String> {
   let supported = device
     .default_input_config()
     .map_err(|e| format!("query default audio input config: {e}"))?;
+  // A stream already capturing this device with this config is kept (a
+  // reload's `start-listening`): restarting it would drop the input for
+  // the new stream's startup, about a tenth of a second.
+  let source = (device.name().ok(), supported.clone());
+  if AUDIO_INPUT_STREAM
+    .lock()
+    .unwrap()
+    .as_ref()
+    .is_some_and(|state| {
+      state.source == source && !state.failed.load(Ordering::Relaxed)
+    })
+  {
+    return Ok(());
+  }
   let sample_format = supported.sample_format();
   let channels = supported.channels() as usize;
   let config: cpal::StreamConfig = supported.into();
   let ring = audio_input_ring().clone();
-  // The old stream stops before the ring takes the new one's channel
-  // count, so no frame of the old layout arrives after it.
-  *AUDIO_INPUT_STREAM.lock().unwrap() = None;
-  {
-    let mut ring = ring.lock().unwrap();
-    ring.channels = channels;
-    ring.samples.clear();
+  // The old stream is paused, not just dropped: for an input device other
+  // than the system default, cpal (0.15) keeps a stream alive through the
+  // disconnect listener it registers, so a dropped one keeps delivering.
+  // (The ring ignores a replaced stream's frames anyway.)
+  if let Some(old) = AUDIO_INPUT_STREAM.lock().unwrap().take() {
+    let _ = old.stream.pause();
   }
+  let stream_number = ring.lock().unwrap().restart(channels);
+  let failed = Arc::new(AtomicBool::new(false));
   let stream = build_input_stream_in_format(
     &device,
     &config,
     sample_format,
     channels,
     ring.clone(),
+    stream_number,
+    failed.clone(),
   )
   .and_then(|stream| {
     stream
@@ -485,30 +587,38 @@ pub fn start_audio_input(device_name: Option<&str>) -> Result<(), String> {
   let stream = match stream {
     Ok(stream) => stream,
     Err(e) => {
-      ring.lock().unwrap().channels = 0;
+      ring.lock().unwrap().restart(0);
       return Err(e);
     }
   };
-  *AUDIO_INPUT_STREAM.lock().unwrap() =
-    Some(AudioInputState { _stream: stream });
+  *AUDIO_INPUT_STREAM.lock().unwrap() = Some(AudioInputState {
+    stream,
+    source,
+    failed,
+  });
   Ok(())
 }
 
 /// Builds the capture stream in the device's sample format, converting each
-/// sample to `f32` and pushing whole frames into `ring` (dropping the
-/// oldest frames past the capacity bound).
+/// sample to `f32` and pushing whole frames into `ring` as its stream
+/// number `stream` (dropping the oldest frames past the capacity bound),
+/// and setting `failed` if the stream reports an error.
 fn build_input_stream_in_format(
   device: &cpal::Device,
   config: &cpal::StreamConfig,
   format: cpal::SampleFormat,
   channels: usize,
-  ring: Arc<Mutex<AudioInputFrames>>,
+  ring: Arc<Mutex<CapturedInput>>,
+  stream: u64,
+  failed: Arc<AtomicBool>,
 ) -> Result<cpal::Stream, String> {
   fn typed<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     channels: usize,
-    ring: Arc<Mutex<AudioInputFrames>>,
+    ring: Arc<Mutex<CapturedInput>>,
+    stream: u64,
+    failed: Arc<AtomicBool>,
   ) -> Result<cpal::Stream, String>
   where
     T: SizedSample,
@@ -520,27 +630,31 @@ fn build_input_stream_in_format(
         move |input: &[T], _: &cpal::InputCallbackInfo| {
           let whole_frames = input.len() / channels.max(1) * channels;
           ring.lock().unwrap().push_frames(
+            stream,
             input[..whole_frames].iter().map(|&s| f32::from_sample_(s)),
             AUDIO_INPUT_RING_CAPACITY,
           );
         },
-        |err| eprintln!("audio input stream error: {err}"),
+        move |err| {
+          failed.store(true, Ordering::Relaxed);
+          eprintln!("audio input stream error: {err}");
+        },
         None,
       )
       .map_err(|e| format!("build audio input stream: {e}"))
   }
   use cpal::SampleFormat::*;
   match format {
-    F32 => typed::<f32>(device, config, channels, ring),
-    F64 => typed::<f64>(device, config, channels, ring),
-    I8 => typed::<i8>(device, config, channels, ring),
-    I16 => typed::<i16>(device, config, channels, ring),
-    I32 => typed::<i32>(device, config, channels, ring),
-    I64 => typed::<i64>(device, config, channels, ring),
-    U8 => typed::<u8>(device, config, channels, ring),
-    U16 => typed::<u16>(device, config, channels, ring),
-    U32 => typed::<u32>(device, config, channels, ring),
-    U64 => typed::<u64>(device, config, channels, ring),
+    F32 => typed::<f32>(device, config, channels, ring, stream, failed),
+    F64 => typed::<f64>(device, config, channels, ring, stream, failed),
+    I8 => typed::<i8>(device, config, channels, ring, stream, failed),
+    I16 => typed::<i16>(device, config, channels, ring, stream, failed),
+    I32 => typed::<i32>(device, config, channels, ring, stream, failed),
+    I64 => typed::<i64>(device, config, channels, ring, stream, failed),
+    U8 => typed::<u8>(device, config, channels, ring, stream, failed),
+    U16 => typed::<u16>(device, config, channels, ring, stream, failed),
+    U32 => typed::<u32>(device, config, channels, ring, stream, failed),
+    U64 => typed::<u64>(device, config, channels, ring, stream, failed),
     other => Err(format!("unsupported audio input sample format {other}")),
   }
 }
@@ -1314,7 +1428,7 @@ mod c_audio {
 
 #[cfg(test)]
 mod audio_input_frames_tests {
-  use super::AudioInputFrames;
+  use super::{AudioInputFrames, BACKLOG_WINDOW_FRAMES, CapturedInput};
 
   /// The capture ring keeps whole frames: past its capacity it drops the
   /// oldest frames, and a batch wanting more frames than it holds gets the
@@ -1331,5 +1445,68 @@ mod audio_input_frames_tests {
     input.take_frames(&mut buffer, 3);
     assert_eq!(buffer, [2., -2., 3., -3., 0., 0.]);
     assert!(input.samples.is_empty());
+  }
+
+  /// A replaced input stream's frames (one still delivering after a reload
+  /// or a device switch) never reach the capture.
+  #[test]
+  fn replaced_streams_are_ignored() {
+    let mut input = CapturedInput::default();
+    let first = input.restart(1);
+    input.push_frames(first, [1.], 16);
+    let second = input.restart(1);
+    input.push_frames(first, [2.], 16);
+    input.push_frames(second, [3.], 16);
+    assert_eq!(input.frames.samples, [3.]);
+  }
+
+  /// A block of mono input frames numbered `start`, `start + 1`, ….
+  fn block(start: usize, frames: usize) -> impl Iterator<Item = f32> {
+    (start..start + frames).map(|frame| frame as f32)
+  }
+
+  /// Input left over after every batch of a window is dropped at the
+  /// window's end, so the batch after it gets the newest input: here a
+  /// startup backlog of three blocks, with one block arriving per batch.
+  #[test]
+  fn backlog_is_trimmed() {
+    let mut input = CapturedInput::default();
+    let stream = input.restart(1);
+    let frames = 512;
+    input.push_frames(stream, block(0, 3 * frames), usize::MAX);
+    let mut buffer = vec![];
+    let batches_per_window = BACKLOG_WINDOW_FRAMES / frames;
+    for batch in 0..2 * batches_per_window {
+      let start = (3 + batch) * frames;
+      input.push_frames(stream, block(start, frames), usize::MAX);
+      input.take_frames(&mut buffer, frames);
+      let backlog = input.frames.samples.len();
+      if batch + 1 < batches_per_window {
+        assert_eq!(backlog, 3 * frames, "batch {batch}");
+      } else {
+        assert_eq!(backlog, 0, "batch {batch}");
+        assert_eq!(buffer[0], start as f32, "batch {batch}");
+      }
+    }
+  }
+
+  /// Input arriving faster than the output takes it (a device running
+  /// fast) stays within two windows' worth of surplus instead of growing.
+  #[test]
+  fn fast_input_stays_bounded() {
+    let mut input = CapturedInput::default();
+    let stream = input.restart(1);
+    let (arriving, taken) = (600, 512);
+    let mut buffer = vec![];
+    for batch in 0..1000 {
+      input.push_frames(stream, block(batch * arriving, arriving), usize::MAX);
+      input.take_frames(&mut buffer, taken);
+      assert!(
+        input.frames.samples.len()
+          <= 2 * (BACKLOG_WINDOW_FRAMES / taken) * (arriving - taken),
+        "batch {batch}: {} frames buffered",
+        input.frames.samples.len()
+      );
+    }
   }
 }
