@@ -1,0 +1,99 @@
+; Every kind of place a dispatched closure's writes can be deferred into:
+; the VM finds them before compiling (by following by-reference
+; parameters back to the places their calls pass), so each one dispatched
+; twice in a row needs one upload, and reading it one readback. Places it
+; can't defer into stay eager, and every print must match the
+; tree-walker's.
+(struct State
+  points: [2: vec2f]
+  count: u32)
+
+@local
+(var held: [2: vec2f])
+
+(defn (nudge C: u32) [@var @ref points: [C: vec2f]]
+  (dispatch-compute-shader
+    (fn []
+      (let [i (.x (global-invocation-id))]
+        (+= (points i) (vec2f 1. 2.))))
+    (vec3u C 1u 1u)))
+
+(defn (forward C: u32) [@var @ref points: [C: vec2f]]
+  (nudge points))
+
+(defn (forward-twice C: u32) [@var @ref points: [C: vec2f]]
+  (forward points))
+
+(defn nudge-state [@var @ref state: State]
+  (dispatch-compute-shader
+    (fn []
+      (+= state.count 1u)
+      (+= (state.points 0u) (vec2f 10.)))
+    (vec3u 1u)))
+
+(defn made-by-dispatch []: [2: vec2f]
+  (let [@var made [(vec2f 0.) (vec2f 0.)]]
+    (nudge made)
+    made))
+
+(defn twice [f: (Fn [] ())]
+  (f)
+  (f))
+
+; A local with the same name as `main`'s.
+(defn helper []
+  (let [@var points [(vec2f 5.) (vec2f 5.)]]
+    (nudge points)
+    (nudge points)
+    (print points)))
+
+@cpu
+(defn main []
+  (let [@var points [(vec2f 0.) (vec2f 1.)]
+        @var state (State [(vec2f 0.) (vec2f 0.)] 0u)
+        @var rows [[(vec2f 0.) (vec2f 0.)] [(vec2f 3.) (vec2f 3.)]]]
+    ; A local of `main`, directly and through two functions passing it on.
+    (print "local")
+    (nudge points)
+    (nudge points)
+    (forward-twice points)
+    (forward-twice points)
+    (print points)
+    ; Through a closure a higher-order function calls.
+    (print "closure")
+    (twice (fn [] (nudge points)))
+    (print points)
+    ; A global only the VM holds.
+    (print "global")
+    (= held [(vec2f 1.) (vec2f 2.)])
+    (nudge held)
+    (nudge held)
+    (print held)
+    ; A local of another function, whose name `main` has too.
+    (print "helper")
+    (helper)
+    (helper)
+    ; A field, beside another field touched in between.
+    (print "field")
+    (nudge state.points)
+    (+= state.count 1u)
+    (nudge state.points)
+    (print state.count)
+    (print state.points)
+    ; The whole struct and its field, each deferred in turn.
+    (print "overlapping")
+    (nudge-state state)
+    (nudge state.points)
+    (nudge-state state)
+    (print state)
+    ; An array element isn't a place a copy-back can be deferred into.
+    (print "element")
+    (nudge (rows 1u))
+    (nudge (rows 1u))
+    (print rows)
+    ; Nor is a local whose value dispatches.
+    (print "dispatching value")
+    (let [@var made (made-by-dispatch)]
+      (nudge made)
+      (nudge made)
+      (print made))))

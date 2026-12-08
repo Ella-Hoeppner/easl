@@ -22,8 +22,9 @@ use crate::parse::EaslMultiDocument;
 use crate::thread_sync::participant;
 use crate::vm::bytecode::BytecodeProgram;
 use crate::vm::compile::{
-  BytecodeCompilationState, CompilePosition, PendingFrameFnUsage,
-  PendingRefFnUsage, RefArgBinding, is_heap_value_type, vm_stack_size,
+  BytecodeCompilationState, CompilePosition, DeferralCandidates,
+  PendingFrameFnUsage, PendingRefFnUsage, RefArgBinding, is_heap_value_type,
+  vm_stack_size,
 };
 use crate::{
   Never,
@@ -9111,6 +9112,22 @@ impl Program {
     };
     let mut state = BytecodeCompilationState::new();
     state.cpu_mode = cpu_mode;
+    if cpu_mode {
+      let mut owners: Vec<&Arc<str>> = self
+        .lifted_gpu_captures
+        .values()
+        .flat_map(|captures| captures.fields.iter())
+        .filter(|capture| capture.written && capture.split.is_none())
+        .map(|capture| &capture.global)
+        .collect();
+      owners.sort();
+      owners.dedup();
+      state.lazy.owners = owners
+        .into_iter()
+        .enumerate()
+        .map(|(index, global)| (global.clone(), index as u16))
+        .collect();
+    }
     state.documents = Some(self.documents.clone());
     state.lifted_audio_captures = self.lifted_audio_captures.clone();
     state.lifted_gpu_captures = self.lifted_gpu_captures.clone();
@@ -9139,6 +9156,13 @@ impl Program {
     };
     let ordered_functions =
       self.composite_functions_in_usage_order_with_discovery(cpu_mode);
+    if !state.lazy.owners.is_empty() {
+      state.lazy.candidates = DeferralCandidates::find(
+        &ordered_functions,
+        &self.top_level_vars.iter().map(|v| v.name.clone()).collect(),
+        &state.lazy.owners,
+      );
+    }
     // Both modes compile only the functions reachable from their own entry
     // points (`@cpu` for the CPU runtime, `@audio` for the audio runtime),
     // mirroring the closure-based emission the WGSL/C backends use: an
@@ -9462,6 +9486,8 @@ impl Program {
           gpu: Some((gb.group, gb.binding, address_space)),
         });
         state.binding_indices.insert(v.name.clone(), index);
+      } else if !state.shared_var_indices.contains_key(&v.name) && !v.external {
+        state.register_global_locations(&v.name, position, &v.var_type);
       }
     }
     state.shared_atomics = state
@@ -9679,7 +9705,8 @@ impl Program {
       } else {
         None
       };
-    state.finalize(init_function_index)
+    let deferred_copy_backs = state.compile_deferred_copy_backs(&self.names);
+    state.finalize(init_function_index, deferred_copy_backs)
   }
 }
 

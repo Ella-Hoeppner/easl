@@ -1,0 +1,134 @@
+; Every way CPU code can touch a variable whose value a dispatched closure
+; wrote: the VM keeps the closure's writes on the GPU until then, so each
+; touch must see them (the tree-walker copies them back right away, and
+; both must print the same).
+(struct State
+  points: [2: vec2f]
+  count: u32)
+
+@local
+(var held: [2: vec2f])
+
+(var seen: vec2f)
+
+(defn (nudge C: u32) [@var @ref points: [C: vec2f]]
+  (dispatch-compute-shader
+    (fn []
+      (let [i (.x (global-invocation-id))]
+        (+= (points i) (vec2f 1. 2.))))
+    (vec3u C 1u 1u)))
+
+(defn nudge-all [@var @ref points: [vec2f]]
+  (dispatch-compute-shader
+    (fn []
+      (let [i (.x (global-invocation-id))]
+        (+= (points i) (vec2f 1. 2.))))
+    (vec3u (array-length points) 1u 1u)))
+
+(defn (sum-first C: u32) [@ref points: [C: vec2f]]: vec2f
+  (points 0u))
+
+(defn (forward C: u32) [@var @ref points: [C: vec2f]]
+  (nudge points))
+
+(defn total [points: [2: vec2f]]: vec2f
+  (+ (points 0u) (points 1u)))
+
+(defn print-result [f: (Fn [] vec2f)]
+  (print (f)))
+
+(defn (scaled C: u32) [@ref points: [C: vec2f]]
+  (dispatch-compute-shader
+    (fn [] (= seen (* (points 0u) 10.)))
+    (vec3u 1u)))
+
+@cpu
+(defn main []
+  (let [@var points [(vec2f 0.) (vec2f 1.)]
+        @var other [(vec2f 5.) (vec2f 6.)]
+        @var state (State [(vec2f 0.) (vec2f 0.)] 0u)
+        @var flag 0u]
+    ; Read whole, by element, through a reference, by value, in a closure.
+    (nudge points)
+    (print points)
+    (nudge points)
+    (print (points 1u))
+    (nudge points)
+    (print (sum-first points))
+    (nudge points)
+    (print (total points))
+    (nudge points)
+    (print-result (fn [] (points 0u)))
+    ; Forwarded by reference to the dispatching function.
+    (forward points)
+    (forward points)
+    (print points)
+    ; Written by element, wholly, and copied.
+    (nudge points)
+    (+= (points 0u) (vec2f 100.))
+    (print points)
+    (nudge points)
+    (= points [(vec2f 7.) (vec2f 8.)])
+    (print points)
+    (nudge points)
+    (let [copied points]
+      (nudge points)
+      (print copied)
+      (print points))
+    ; Two variables dispatched through one closure.
+    (nudge points)
+    (nudge other)
+    (nudge points)
+    (print other)
+    (print points)
+    ; A field of a struct, read alone, beside another field, and wholly.
+    (nudge state.points)
+    (+= state.count 1u)
+    (print state.count)
+    (print state.points)
+    (nudge state.points)
+    (print state)
+    ; Read by another dispatch, then written on the CPU in between.
+    (nudge points)
+    (scaled points)
+    (print seen)
+    (+= (points 0u) (vec2f 1.))
+    (scaled points)
+    (print seen)
+    ; A matched value, and a condition.
+    (nudge points)
+    (match (.x (points 0u))
+      0. (print "zero")
+      _ (print "moved"))
+    (nudge points)
+    (when (> (.y (points 1u)) 0.)
+      (+= flag 1u))
+    (print flag)
+    ; A global only the VM holds.
+    (= held [(vec2f 1.) (vec2f 2.)])
+    (nudge held)
+    (nudge held)
+    (print held)
+    ; A runtime-sized array: its length, an element store, and a new
+    ; length.
+    (let [@var spread: [vec2f] (into-dynamic-array [(vec2f 0.) (vec2f 1.)])]
+      (nudge-all spread)
+      (nudge-all spread)
+      (print (array-length spread))
+      (nudge-all spread)
+      (= (spread 1u) (vec2f 50.))
+      (nudge-all spread)
+      (= spread (push spread (vec2f 9.)))
+      (nudge-all spread)
+      (print spread))
+    ; A `let` bound again each iteration.
+    (for [i 0u (< i 3u) (+= i 1u)]
+      (let [@var fresh [(vec2f (f32 i)) (vec2f 0.)]]
+        (nudge fresh)
+        (when (== i 1u)
+          (print fresh))))
+    (for [i 0u (< i 2u) (+= i 1u)]
+      (let [@var fresh [(vec2f 0.) (vec2f 0.)]]
+        (nudge fresh)
+        (nudge points)))
+    (print points)))

@@ -1,0 +1,46 @@
+print: "local"
+upload: <closure-scope>
+readback: <closure-scope>
+print: [(vec2f 4. 8.) (vec2f 5. 9.)]
+print: "closure"
+upload: <closure-scope>
+readback: <closure-scope>
+print: [(vec2f 6. 12.) (vec2f 7. 13.)]
+print: "global"
+upload: <closure-scope>
+readback: <closure-scope>
+print: [(vec2f 3. 5.) (vec2f 4. 6.)]
+print: "helper"
+upload: <closure-scope>
+readback: <closure-scope>
+print: [(vec2f 7. 9.) (vec2f 7. 9.)]
+upload: <closure-scope>
+readback: <closure-scope>
+print: [(vec2f 7. 9.) (vec2f 7. 9.)]
+print: "field"
+upload: <closure-scope>
+print: 1u
+readback: <closure-scope>
+print: [(vec2f 2. 4.) (vec2f 2. 4.)]
+print: "overlapping"
+upload: <closure-scope>
+readback: <closure-scope>
+upload: <closure-scope>
+readback: <closure-scope>
+upload: <closure-scope>
+readback: <closure-scope>
+print: (State [(vec2f 23. 26.) (vec2f 3. 6.)] 3u)
+print: "element"
+upload: <closure-scope>
+readback: <closure-scope>
+upload: <closure-scope>
+readback: <closure-scope>
+print: [[(vec2f 0. 0.) (vec2f 0. 0.)] [(vec2f 5. 7.) (vec2f 5. 7.)]]
+print: "dispatching value"
+upload: <closure-scope>
+readback: <closure-scope>
+upload: <closure-scope>
+readback: <closure-scope>
+upload: <closure-scope>
+readback: <closure-scope>
+print: [(vec2f 3. 6.) (vec2f 3. 6.)]

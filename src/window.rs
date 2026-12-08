@@ -1221,6 +1221,9 @@ impl GpuCore {
           let incoming_size = match upload {
             BufferUpload::Data(bytes) => bytes.len() as u64,
             BufferUpload::Clear { byte_count } => *byte_count,
+            BufferUpload::CopyFrom(source) => {
+              *self.binding_buffer_sizes.get(source).unwrap_or(&0)
+            }
             BufferUpload::Texture(_) | BufferUpload::Sampler(_) => {
               unreachable!()
             }
@@ -1281,6 +1284,22 @@ impl GpuCore {
             enc.clear_buffer(buffer, 0, None);
           }
         }
+        BufferUpload::CopyFrom(source) => {
+          let size = *self.binding_buffer_sizes.get(source).unwrap_or(&0);
+          if size > 0
+            && let Some(source) = self.binding_buffers.get(source)
+            && let Some(buffer) = self.binding_buffers.get(&key)
+          {
+            let enc = encoder.get_or_insert_with(|| {
+              self.device.create_command_encoder(
+                &wgpu::CommandEncoderDescriptor {
+                  label: Some("clear encoder"),
+                },
+              )
+            });
+            enc.copy_buffer_to_buffer(source, 0, buffer, 0, size);
+          }
+        }
       }
     }
     if let Some(enc) = encoder {
@@ -1319,9 +1338,12 @@ impl GpuCore {
       // If this call would overwrite a binding already uploaded for the
       // current encoder's dispatches, submit that encoder first so those
       // dispatches see the old values, then start a fresh encoder.
-      let has_conflict = pre_upload
-        .iter()
-        .any(|(gb, _)| pending_bindings.contains(gb));
+      // A copy from a binding those dispatches write must wait too.
+      let has_conflict = pre_upload.iter().any(|(gb, upload)| {
+        pending_bindings.contains(gb)
+          || matches!(upload, BufferUpload::CopyFrom(source)
+            if pending_bindings.contains(source))
+      });
       if has_conflict {
         if let Some(enc) = current_encoder.take() {
           self.queue.submit(std::iter::once(enc.finish()));

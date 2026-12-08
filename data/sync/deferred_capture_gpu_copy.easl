@@ -1,0 +1,35 @@
+; Particles moved by a compute closure and drawn by a render closure, both
+; capturing them: the VM gives the draw the moved particles by a copy on
+; the GPU, so frames need no readback, and moving them again needs no
+; upload. (The tree-walker reads them back after each move and uploads
+; them for each draw.)
+(defn (move-particles C: u32)
+      [@var @ref particles: [C: vec4f]]
+  (dispatch-compute-shader
+    (fn []
+      (let [i (.x (global-invocation-id))
+            @var particle (particles i)]
+        (+= particle.xy particle.zw)
+        (= (particles i) particle)))
+    (vec3u (length particles) 1u 1u)))
+
+(defn (draw-particles C: u32)
+      [@ref particles: [C: vec4f]]
+  (dispatch-render-shaders
+    (fn []
+      (let [particle (particles (/ (vertex-index) 3))]
+        (vec4f particle.xy 0. 1.)))
+    (fn [] (vec4f 1.))
+    (* (array-length particles) 3)))
+
+@cpu
+(defn main []
+  (let [@var particles [(vec4f 0. 0. 1. 2.) (vec4f 1. 1. 0.5 0.5)]
+        @var frames 0u]
+    (spawn-window (fn []
+                    (move-particles particles)
+                    (draw-particles particles)
+                    (+= frames 1u)
+                    (when (== frames 2u)
+                      (print particles)
+                      (close-window))))))

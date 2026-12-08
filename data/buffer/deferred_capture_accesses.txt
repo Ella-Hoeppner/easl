@@ -1,0 +1,24 @@
+[(vec2f 1. 2.) (vec2f 2. 3.)]
+(vec2f 3. 5.)
+(vec2f 3. 6.)
+(vec2f 9. 17.)
+(vec2f 5. 10.)
+[(vec2f 7. 14.) (vec2f 8. 15.)]
+[(vec2f 108. 116.) (vec2f 9. 17.)]
+[(vec2f 7. 7.) (vec2f 8. 8.)]
+[(vec2f 8. 9.) (vec2f 9. 10.)]
+[(vec2f 9. 11.) (vec2f 10. 12.)]
+[(vec2f 6. 7.) (vec2f 7. 8.)]
+[(vec2f 11. 15.) (vec2f 12. 16.)]
+1u
+[(vec2f 1. 2.) (vec2f 1. 2.)]
+(State [(vec2f 2. 4.) (vec2f 2. 4.)] 1u)
+(vec2f 120. 170.)
+(vec2f 130. 180.)
+"moved"
+1u
+[(vec2f 3. 5.) (vec2f 4. 6.)]
+2u
+[(vec2f 5. 10.) (vec2f 52. 54.) (vec2f 10. 11.)]
+[(vec2f 2. 3.) (vec2f 1. 2.)]
+[(vec2f 17. 26.) (vec2f 17. 26.)]

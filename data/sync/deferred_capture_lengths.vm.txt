@@ -1,0 +1,5 @@
+upload: <closure-scope>
+print: 2u
+print: 2u
+readback: <closure-scope>
+print: [(vec4f 4. 8. 1. 2.) (vec4f 3. 3. 0.5 0.5)]

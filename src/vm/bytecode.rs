@@ -385,6 +385,31 @@ pub enum Op {
   /// it back. Unmarked, it's one load and branch, so it can guard every
   /// read (CPU-runtime mode only).
   CheckGpuRead,
+  /// Makes sure CPU code is about to touch deferred location
+  /// `arg_positions[0]`'s current value: when a dispatch's copy-back into
+  /// it is deferred (`Op::Defer`), clears the deferral and runs its copy-back
+  /// function, which reads the capture's global back (CPU-runtime mode
+  /// only). Undeferred, it's one load and branch.
+  ResolveDeferred,
+  /// Drops deferred location `arg_positions[0]`'s deferral without copying
+  /// anything: its storage is about to get a new value.
+  DropDeferred,
+  /// Runs the deferred copy-back holding capture global owner
+  /// `arg_positions[0]`, if any (as `ResolveDeferred` would for its
+  /// location): the global is about to get another value.
+  ResolveOwner,
+  /// Defers copy-back `arg_positions[0]` (`Code::deferred_copy_backs`): its
+  /// location's newest value is now in its capture's global.
+  Defer,
+  /// Jumps to instruction `arg_positions[1] << 16 | arg_positions[2]` when
+  /// copy-back `arg_positions[0]` is the one deferred at its location: its
+  /// capture's global already holds the location's value.
+  JumpWhenDeferredAs,
+  /// Writes the host binding of the capture global holding deferred
+  /// location `arg_positions[0]`'s value, plus one, into slot
+  /// `return_position`, or 0 when the location holds its current value
+  /// (or its global has no binding).
+  DeferredOwnerBinding,
 
   // Data packing (multi-slot operands start at arg_positions[0]; the slots
   // they span are covered by Code::min_stack_size)
@@ -660,6 +685,13 @@ impl Instruction {
       Op::HeapPut => (a2 + r.max(1) - 1).max(a0).max(a1),
       Op::DynResize => a1,
       Op::MarkSharedDirty | Op::MarkGpuNewer | Op::CheckGpuRead => 0,
+      // Operands are deferral-table indices (and a jump target).
+      Op::ResolveDeferred
+      | Op::DropDeferred
+      | Op::ResolveOwner
+      | Op::Defer
+      | Op::JumpWhenDeferredAs => 0,
+      Op::DeferredOwnerBinding => r,
       Op::LoopedAudioTime | Op::AudioInputChannel => a0.max(r),
       Op::AudioInputMix
       | Op::AudioInputChannelCount
@@ -996,6 +1028,13 @@ pub(crate) enum HostOp {
   /// CPU code just wrote this binding; its GPU copy is now stale.
   MarkCpuWritten {
     binding: u16,
+  },
+  /// The binding gets the value of the binding in slot `source_slot` (its
+  /// index plus one) by a copy on the GPU, made before the next GPU work
+  /// that uses it: the source holds a deferred location's value.
+  CopyBindingOnGpu {
+    binding: u16,
+    source_slot: u16,
   },
   DispatchCompute {
     entry: u16,
@@ -1595,6 +1634,29 @@ pub struct Code {
   /// (see [`Code::describe_sources`]).
   #[serde(default)]
   pub(crate) described_sources: Option<DescribedSources>,
+  /// Locations a dispatch's copy-back into can be deferred, sizing
+  /// `BytecodeProgram::deferred`.
+  pub(crate) deferred_location_count: u16,
+  /// Capture globals a deferred copy-back can read from, sizing
+  /// `BytecodeProgram::deferred_owners`.
+  pub(crate) deferred_owner_count: u16,
+  /// The copy-backs that can be deferred (see `Op::Defer`).
+  pub(crate) deferred_copy_backs: Vec<DeferredCopyBack>,
+  /// Each deferred owner's host binding (`u16::MAX` for none).
+  pub(crate) deferred_owner_bindings: Vec<u16>,
+}
+
+/// A dispatch's copy-back of a capture's global into the location it
+/// captured, which the CPU runtime defers until CPU code touches the
+/// location (or the global is about to get another value): until then the
+/// location's newest value stays on the GPU.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+pub(crate) struct DeferredCopyBack {
+  /// The function copying the global into the location.
+  pub(crate) function: u16,
+  /// Indices into `BytecodeProgram::deferred` and `deferred_owners`.
+  pub(crate) location: u16,
+  pub(crate) owner: u16,
 }
 
 /// A source map whose positions are already described against their
@@ -1674,6 +1736,22 @@ impl Code {
     {
       return Err(format!("the initializer function {index} doesn't exist"));
     }
+    if self.deferred_owner_bindings.len()
+      != usize::from(self.deferred_owner_count)
+    {
+      return Err("the deferred owners' bindings don't match them".to_string());
+    }
+    for copy_back in self.deferred_copy_backs.iter() {
+      if usize::from(copy_back.function) >= self.functions.len()
+        || copy_back.location >= self.deferred_location_count
+        || copy_back.owner >= self.deferred_owner_count
+      {
+        return Err(format!(
+          "deferred copy-back {copy_back:?} names a function, location, or \
+           owner that doesn't exist"
+        ));
+      }
+    }
     if self.min_stack_size as u64 > MAX_STACK_SLOTS {
       return Err(format!(
         "it needs {} stack slots, more than {MAX_STACK_SLOTS}",
@@ -1687,6 +1765,24 @@ impl Code {
         return Err(format!(
           "instruction {index} invokes function {}, which doesn't exist",
           instruction.arg_positions[0]
+        ));
+      }
+      let [a0, ..] = instruction.arg_positions;
+      let deferral_operand_exists = match instruction.op {
+        Op::ResolveDeferred | Op::DropDeferred | Op::DeferredOwnerBinding => {
+          a0 < self.deferred_location_count
+        }
+        Op::ResolveOwner => a0 < self.deferred_owner_count,
+        Op::Defer | Op::JumpWhenDeferredAs => {
+          usize::from(a0) < self.deferred_copy_backs.len()
+        }
+        _ => true,
+      };
+      if !deferral_operand_exists {
+        return Err(format!(
+          "instruction {index} ({:?}) names deferral {a0}, which doesn't \
+           exist",
+          instruction.op
         ));
       }
       let touched = instruction.max_touched_index();
@@ -1971,6 +2067,13 @@ pub struct BytecodeProgram {
   /// after the binding syncs some other way, which only costs the next
   /// check a host call.
   pub(crate) gpu_newer: Vec<bool>,
+  /// Per deferred location (`Code::deferred_location_count`), the
+  /// copy-back deferred there (its index in `Code::deferred_copy_backs`
+  /// plus one), or 0 when the location holds its current value.
+  pub(crate) deferred: Vec<u32>,
+  /// Per capture global a copy-back can be deferred from, the location
+  /// whose deferred value it holds (its index plus one), or 0.
+  pub(crate) deferred_owners: Vec<u32>,
   /// The audio driver's exact count of samples before the current one, and
   /// its sample rate, which `(audio-time period)` reads. Set by the driver
   /// before every sample; zero outside the audio thread.
@@ -2053,6 +2156,8 @@ impl BytecodeProgram {
       shared_scratch: (0..code.shared_vars.len()).map(|_| None).collect(),
       shared_atomics: (0..code.shared_vars.len()).map(|_| None).collect(),
       gpu_newer: vec![false; code.host_bindings.len()],
+      deferred: vec![0; usize::from(code.deferred_location_count)],
+      deferred_owners: vec![0; usize::from(code.deferred_owner_count)],
       audio_samples: 0,
       audio_rate: 0.,
       audio_input_rate: 0.,
@@ -2185,6 +2290,8 @@ impl BytecodeProgram {
       shared_scratch,
       shared_atomics,
       gpu_newer,
+      deferred,
+      deferred_owners,
       audio_samples,
       audio_rate,
       audio_input_rate: _,
@@ -2519,6 +2626,83 @@ impl BytecodeProgram {
           if gpu_newer[binding] {
             gpu_newer[binding] = false;
             host_call!(instruction.arg_positions[1]);
+          }
+        }
+        Op::ResolveDeferred | Op::ResolveOwner => {
+          let operand = usize::from(instruction.arg_positions[0]);
+          let location = if instruction.op == Op::ResolveDeferred {
+            Some(operand)
+          } else {
+            (deferred_owners[operand] as usize).checked_sub(1)
+          };
+          if let Some(location) = location
+            && let Some(copy_back) = (deferred[location] as usize)
+              .checked_sub(1)
+              .and_then(|index| code.deferred_copy_backs.get(index))
+          {
+            deferred[location] = 0;
+            deferred_owners[usize::from(copy_back.owner)] = 0;
+            call_stack.push(ip.clone());
+            ip = code.functions[usize::from(copy_back.function)]
+              .instructions
+              .clone();
+          }
+        }
+        Op::DropDeferred => {
+          let location = usize::from(instruction.arg_positions[0]);
+          if let Some(copy_back) = (deferred[location] as usize)
+            .checked_sub(1)
+            .and_then(|index| code.deferred_copy_backs.get(index))
+          {
+            deferred[location] = 0;
+            deferred_owners[usize::from(copy_back.owner)] = 0;
+          }
+        }
+        Op::Defer => {
+          let index = instruction.arg_positions[0];
+          let copy_back = code.deferred_copy_backs[usize::from(index)];
+          let location = usize::from(copy_back.location);
+          let owner = usize::from(copy_back.owner);
+          // Whatever the location and the global held before is
+          // superseded (the dispatch was seeded from the location, which
+          // resolved both).
+          if let Some(previous) = (deferred[location] as usize)
+            .checked_sub(1)
+            .and_then(|index| code.deferred_copy_backs.get(index))
+          {
+            deferred_owners[usize::from(previous.owner)] = 0;
+          }
+          if let Some(previous) = (deferred_owners[owner] as usize)
+            .checked_sub(1)
+            .and_then(|previous| deferred.get_mut(previous))
+          {
+            *previous = 0;
+          }
+          deferred[location] = u32::from(index) + 1;
+          deferred_owners[owner] = copy_back.location as u32 + 1;
+        }
+        Op::DeferredOwnerBinding => {
+          let location = usize::from(instruction.arg_positions[0]);
+          let binding = (deferred[location] as usize)
+            .checked_sub(1)
+            .and_then(|index| code.deferred_copy_backs.get(index))
+            .map(|copy_back| {
+              code.deferred_owner_bindings[usize::from(copy_back.owner)]
+            })
+            .filter(|&binding| binding != u16::MAX)
+            .map_or(0, |binding| u32::from(binding) + 1);
+          // SAFETY: `max_touched_index` covers the return position.
+          unsafe {
+            *stack.get_unchecked_mut(instruction.return_position as usize) =
+              binding;
+          }
+        }
+        Op::JumpWhenDeferredAs => {
+          let index = instruction.arg_positions[0];
+          let location = code.deferred_copy_backs[usize::from(index)].location;
+          if deferred[usize::from(location)] == u32::from(index) + 1 {
+            ip.start = (instruction.arg_positions[1] as u32) << 16u32
+              | (instruction.arg_positions[2] as u32);
           }
         }
         Op::Move => unsafe {
@@ -3692,6 +3876,10 @@ mod validation_tests {
       instruction_sources: vec![],
       documents: None,
       described_sources: None,
+      deferred_location_count: 0,
+      deferred_owner_count: 0,
+      deferred_copy_backs: vec![],
+      deferred_owner_bindings: vec![],
     }
   }
 
@@ -3725,7 +3913,11 @@ mod validation_tests {
     for op in ops {
       if matches!(
         op,
-        Op::Jump | Op::JumpWhen | Op::JumpWhenNot | Op::InvokeFunction
+        Op::Jump
+          | Op::JumpWhen
+          | Op::JumpWhenNot
+          | Op::InvokeFunction
+          | Op::JumpWhenDeferredAs
       ) {
         continue;
       }
@@ -3776,11 +3968,72 @@ mod validation_tests {
     let mut code = one_function(&[]);
     code.min_stack_size = usize::MAX;
     reject(code, "a huge stack");
+    reject(
+      one_function(&[instruction(Op::ResolveDeferred, [0, 0, 0, 0])]),
+      "a missing deferred location",
+    );
+    reject(
+      one_function(&[instruction(Op::Defer, [0, 0, 0, 0])]),
+      "a missing deferred copy-back",
+    );
+    let mut code = one_function(&[]);
+    code.deferred_location_count = 1;
+    code.deferred_owner_count = 1;
+    code.deferred_owner_bindings = vec![u16::MAX];
+    code.deferred_copy_backs = vec![DeferredCopyBack {
+      function: 1,
+      location: 0,
+      owner: 0,
+    }];
+    reject(code, "a copy-back running a missing function");
     assert!(
       one_function(&[instruction(Op::Move, [u16::MAX - 1, 2, 0, 0])])
         .validate()
         .is_ok()
     );
+  }
+
+  #[test]
+  fn deferred_copy_backs_run_once_unless_dropped() {
+    // The copy-back function adds slot 1 to slot 0, so slot 0 counts its
+    // runs.
+    let run = |body: &[Instruction]| {
+      let mut instructions = vec![instruction(Op::Constant, [0, 1, 0, 1])];
+      instructions.extend_from_slice(body);
+      let mut code = one_function(&instructions);
+      let start = code.function_instructions.len() as u32;
+      code.function_instructions.extend([
+        instruction(Op::PlusU32, [0, 1, 0, 0]),
+        instruction(Op::Return, [0, 0, 0, 0]),
+      ]);
+      code.functions.push(Function {
+        instructions: start..start + 2,
+        return_position: 0,
+        arg_words: 0,
+        first_arg_position: 0,
+      });
+      code.deferred_location_count = 1;
+      code.deferred_owner_count = 1;
+      code.deferred_owner_bindings = vec![u16::MAX];
+      code.deferred_copy_backs = vec![DeferredCopyBack {
+        function: 1,
+        location: 0,
+        owner: 0,
+      }];
+      let mut program = BytecodeProgram::without_initializing(code);
+      program.prepare_to_run_function(0);
+      program.execute();
+      program.stack[0]
+    };
+    let defer = instruction(Op::Defer, [0, 0, 0, 0]);
+    let resolve = instruction(Op::ResolveDeferred, [0, 0, 0, 0]);
+    let resolve_owner = instruction(Op::ResolveOwner, [0, 0, 0, 0]);
+    let drop = instruction(Op::DropDeferred, [0, 0, 0, 0]);
+    assert_eq!(run(&[resolve]), 0);
+    assert_eq!(run(&[defer, resolve, resolve]), 1);
+    assert_eq!(run(&[defer, resolve_owner, resolve]), 1);
+    assert_eq!(run(&[defer, drop, resolve, resolve_owner]), 0);
+    assert_eq!(run(&[defer, resolve, defer, resolve]), 2);
   }
 
   #[test]

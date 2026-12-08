@@ -1,0 +1,41 @@
+; Particles moved by a compute closure, then drawn by a render closure
+; whose color is the first particle's position: each frame shows the
+; particles as just moved. The VM gives the draw its particles by a copy on
+; the GPU (the moved particles never come back to the CPU until printed),
+; so the colors pin that the copy happens after the move. The second
+; particle is moved too, and printed at the end.
+(defn (move-particles C: u32)
+      [@var @ref particles: [C: vec4f]]
+  (dispatch-compute-shader
+    (fn []
+      (let [i (.x (global-invocation-id))
+            @var particle (particles i)]
+        (+= particle.xy particle.zw)
+        (= (particles i) particle)))
+    (vec3u (length particles) 1u 1u)))
+
+(defn (draw-first C: u32)
+      [@ref particles: [C: vec4f]]
+  (dispatch-render-shaders
+    (fn []
+      (vec4f (match (vertex-index)
+               0 (vec2f -1.)
+               1 (vec2f -1. 3.)
+               _ (vec2f 3. -1.))
+             0.
+             1.))
+    (fn [] (vec4f (.xy (particles 0u)) 0. 1.))
+    3))
+
+@cpu
+(defn main []
+  (let [@var particles [(vec4f 0. 0. 0.25 0.5) (vec4f 1. 1. 1. 1.)]
+        @var frames 0u]
+    (spawn-window (fn []
+                    (when (== frames 2u)
+                      (print particles)
+                      (close-window))
+                    (when (< frames 2u)
+                      (move-particles particles)
+                      (draw-first particles))
+                    (+= frames 1u)))))

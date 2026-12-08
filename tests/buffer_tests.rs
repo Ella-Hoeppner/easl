@@ -167,6 +167,7 @@ macro_rules! screen_test {
 }
 
 screen_test!(screen_draw_order);
+screen_test!(screen_deferred_capture_draw);
 screen_test!(screen_discard);
 screen_test!(render_settings_depth);
 screen_test!(render_settings_raster);
@@ -202,6 +203,7 @@ buffer_test!(nary_mixed_arithmetic_gpu);
 buffer_test!(call_scoped_closures_gpu);
 buffer_test!(gpu_written_captures);
 buffer_test!(particle_library);
+buffer_test!(deferred_capture_accesses);
 buffer_test!(gpu_sample_rate);
 buffer_test!(gpu_set_sample_rate);
 buffer_test!(multi_value_variants_gpu);

@@ -10,17 +10,23 @@ use std::sync::{Arc, RwLock};
 
 use fsexp::document::DocumentPosition;
 
+use crate::Never;
 use crate::parse::EaslMultiDocument;
 
 use crate::compiler::builtins::{ASSIGNMENT_OPS, short_circuit_deciding_value};
-use crate::compiler::closure_lift::{LiftedCapture, LiftedCaptures};
+use crate::compiler::closure_lift::{
+  LiftedCapture, LiftedCaptures, global_read,
+};
 use crate::compiler::effects::Effect;
 use crate::compiler::enums::Enum;
+use crate::compiler::error::SourceTrace;
+use crate::compiler::exp_builder::ExpBuilder;
 use crate::compiler::expression::{Accessor, ExpKind, Number, TypedExp};
 use crate::compiler::functions::{
   EffectsMemo, FunctionImplementationKind, Ownership, RefMutability,
   TopLevelFunction, extract_mat_size as parse_mat_size,
 };
+use crate::compiler::program::NameContext;
 use crate::compiler::structs::AbstractStruct;
 use crate::compiler::types::{
   ConcreteArraySize, Type, TypeDescription, TypeState, VariableKind,
@@ -30,8 +36,9 @@ use crate::midi_out::MidiOutKind;
 use crate::render_settings::RenderSetting;
 use crate::thread_sync::AtomicOp;
 use crate::vm::bytecode::{
-  BytecodeProgram, Code, Function, HostBinding, HostBindingStorage,
-  HostDispatch, HostOp, Instruction, Op, SharedVarInfo, WindowQueryKind,
+  BytecodeProgram, Code, DeferredCopyBack, Function, HostBinding,
+  HostBindingStorage, HostDispatch, HostOp, Instruction, Op, SharedVarInfo,
+  WindowQueryKind,
 };
 
 // =============================================================================
@@ -225,6 +232,238 @@ pub(crate) struct PendingFrameFnUsage {
   pub(crate) scope_slot: u16,
 }
 
+/// The dispatch copy-backs the CPU runtime defers (`Op::Defer`): a
+/// dispatched closure's write to a capture stays in the capture's global,
+/// on the GPU, until CPU code touches the captured location, which checks
+/// first (`Op::ResolveDeferred`, at every access whose storage overlaps a
+/// location). A location is registered when its storage is allocated, which
+/// comes before any access to it is compiled: a `let`-bound `@var` whose
+/// value can't dispatch, a frame closure's scope, or a global only the VM
+/// holds, at the paths `DeferralCandidates` found copy-backs may target.
+/// Each drops its deferrals when its storage gets a new value. A copy-back
+/// into a place that isn't a registered location stays eager.
+#[derive(Default)]
+pub(crate) struct LazyCopyBacks {
+  /// The written, unsplit capture globals copy-backs can be deferred from,
+  /// with their indices into `BytecodeProgram::deferred_owners`.
+  pub(crate) owners: HashMap<Arc<str>, u16>,
+  /// Where copy-backs may be deferred to.
+  pub(crate) candidates: DeferralCandidates,
+  /// The locations (start slot and size) registered so far, by their
+  /// indices into `BytecodeProgram::deferred`.
+  pub(crate) locations: Vec<(u16, u16)>,
+  /// The copy-backs this compile defers: their locations' indices, owners,
+  /// and capture globals, the captured values' types, and the copy-backs'
+  /// source positions (`Code::deferred_copy_backs`, in order).
+  copy_backs: Vec<(u16, u16, Arc<str>, Type, SourceTrace)>,
+  /// Set while compiling a place whose enclosing access checks it itself:
+  /// a field of it, or a reference to it passed to a function, whose own
+  /// accesses check.
+  skip_place_check: bool,
+  /// Set while compiling the copy-back functions, which run with their
+  /// locations' deferrals already cleared.
+  compiling_copy_backs: bool,
+}
+
+/// The places, as field paths from a variable, that a dispatch's copy-back
+/// may be deferred into (see `LazyCopyBacks`), found before compiling: each
+/// copy-back's target, and for one reached through a by-reference
+/// parameter, the places the parameter is given at each call (a frame
+/// closure's scope parameter, the scope `spawn-window` is given). Missing
+/// one only leaves its copy-backs eager, and an extra one only adds checks
+/// that never fire.
+#[derive(Default)]
+pub(crate) struct DeferralCandidates {
+  globals: HashMap<Arc<str>, Vec<Vec<Arc<str>>>>,
+  /// By function and local.
+  locals: HashMap<(Arc<str>, Arc<str>), Vec<Vec<Arc<str>>>>,
+  /// By frame function, paths within its scope.
+  frame_scopes: HashMap<Arc<str>, Vec<Vec<Arc<str>>>>,
+}
+
+/// A place as a variable and the fields leading into it, when it's one.
+fn field_path(place: &TypedExp) -> Option<(Arc<str>, Vec<Arc<str>>)> {
+  match &place.kind {
+    ExpKind::Name(name) => Some((name.clone(), vec![])),
+    ExpKind::Access(Accessor::Field(field), inner) => {
+      let (root, mut path) = field_path(inner)?;
+      path.push(field.clone());
+      Some((root, path))
+    }
+    _ => None,
+  }
+}
+
+impl DeferralCandidates {
+  /// The candidates in `functions`, whose copy-backs are assignments from
+  /// the globals in `owners`; `globals` names the program's top-level vars.
+  pub(crate) fn find(
+    functions: &[(Arc<str>, Arc<RwLock<TopLevelFunction>>)],
+    globals: &HashSet<Arc<str>>,
+    owners: &HashMap<Arc<str>, u16>,
+  ) -> Self {
+    let parameters: HashMap<&Arc<str>, Vec<(Arc<str>, Ownership)>> = functions
+      .iter()
+      .filter_map(|(name, f)| {
+        let f = f.read().unwrap();
+        let ExpKind::Function(params, _) = &f.expression.kind else {
+          return None;
+        };
+        let Type::Function(signature) = f.expression.data.unwrap_known() else {
+          return None;
+        };
+        (params.len() == signature.args.len()).then(|| {
+          let params = params
+            .iter()
+            .zip(signature.args.iter())
+            .map(|((param, _), (arg, _))| {
+              (param.clone(), arg.var_type.ownership)
+            })
+            .collect();
+          (name, params)
+        })
+      })
+      .collect();
+    // Copy-back targets, the places each by-reference parameter is given,
+    // and the frame functions, from every body.
+    let mut targets: Vec<(Arc<str>, Arc<str>, Vec<Arc<str>>)> = vec![];
+    let mut given: HashMap<
+      (Arc<str>, Arc<str>),
+      Vec<(Arc<str>, Arc<str>, Vec<Arc<str>>)>,
+    > = HashMap::new();
+    let mut frame_functions: HashSet<Arc<str>> = HashSet::new();
+    for (name, f) in functions {
+      let f = f.read().unwrap();
+      f.expression
+        .walk(&mut |exp| {
+          let ExpKind::Application(callee, args) = &exp.kind else {
+            return Ok::<bool, Never>(true);
+          };
+          let ExpKind::Name(callee) = &callee.kind else {
+            return Ok(true);
+          };
+          if &**callee == "="
+            && let ExpKind::Name(global) = &args[1].kind
+            && owners.contains_key(global)
+            && let Some((root, path)) = field_path(&args[0])
+          {
+            targets.push((name.clone(), root, path));
+          } else if &**callee == "spawn-window"
+            && let Some(frame) = args.first().and_then(|arg| {
+              arg.data.with_dereferenced(|state| match state {
+                TypeState::Known(Type::Function(signature)) => signature
+                  .abstract_ancestor
+                  .as_ref()
+                  .map(|ancestor| ancestor.read().unwrap().name.clone()),
+                _ => None,
+              })
+            })
+          {
+            frame_functions.insert(frame);
+          } else if let Some(params) = parameters.get(callee)
+            && params.len() == args.len()
+          {
+            for ((param, ownership), arg) in params.iter().zip(args.iter()) {
+              if *ownership != Ownership::Owned
+                && let Some((root, path)) = field_path(arg)
+              {
+                given
+                  .entry((callee.clone(), param.clone()))
+                  .or_default()
+                  .push((name.clone(), root, path));
+              }
+            }
+          }
+          Ok(true)
+        })
+        .unwrap();
+    }
+    let mut candidates = Self::default();
+    let mut seen = HashSet::new();
+    while let Some((function, root, path)) = targets.pop() {
+      if !seen.insert((function.clone(), root.clone(), path.clone())) {
+        continue;
+      }
+      let params = parameters.get(&function);
+      if let Some(params) = params
+        && let Some(index) = params.iter().position(|(param, _)| *param == root)
+      {
+        if index + 1 == params.len() && frame_functions.contains(&function) {
+          candidates
+            .frame_scopes
+            .entry(function.clone())
+            .or_default()
+            .push(path.clone());
+        }
+        for (caller, caller_root, caller_path) in
+          given.get(&(function, root)).into_iter().flatten()
+        {
+          let mut full_path = caller_path.clone();
+          full_path.extend(path.iter().cloned());
+          targets.push((caller.clone(), caller_root.clone(), full_path));
+        }
+      } else if globals.contains(&root) {
+        candidates.globals.entry(root).or_default().push(path);
+      } else {
+        candidates
+          .locals
+          .entry((function, root))
+          .or_default()
+          .push(path);
+      }
+    }
+    candidates
+  }
+}
+
+/// A variable whose storage can hold deferred locations.
+pub(crate) enum VariableStorage<'a> {
+  Local(&'a Arc<str>),
+  FrameScope(&'a Arc<str>),
+}
+
+impl LazyCopyBacks {
+  /// The indices of the locations overlapping slots `start..start + size`.
+  fn overlapping_locations(&self, start: u16, size: u16) -> Vec<u16> {
+    let end = u32::from(start) + u32::from(size);
+    self
+      .locations
+      .iter()
+      .enumerate()
+      .filter(|&(_, &(location, location_size))| {
+        u32::from(location) < end
+          && u32::from(start) < u32::from(location) + u32::from(location_size)
+      })
+      .map(|(index, _)| index as u16)
+      .collect()
+  }
+  /// The index of the copy-back of `global` (owner `owner`) into location
+  /// `location`, registered if it's new.
+  fn copy_back(
+    &mut self,
+    location: u16,
+    owner: u16,
+    global: &Arc<str>,
+    value_type: &Type,
+    source_trace: &SourceTrace,
+  ) -> u16 {
+    let existing = self
+      .copy_backs
+      .iter()
+      .position(|(l, o, ..)| *l == location && *o == owner);
+    existing.unwrap_or_else(|| {
+      self.copy_backs.push((
+        location,
+        owner,
+        global.clone(),
+        value_type.clone(),
+        source_trace.clone(),
+      ));
+      self.copy_backs.len() - 1
+    }) as u16
+  }
+}
+
 pub(crate) struct BytecodeCompilationState {
   pub(crate) consumed_stack_space: u16,
   /// CPU-runtime mode: compile the `@cpu` entry and its callees, lowering
@@ -319,6 +558,7 @@ pub(crate) struct BytecodeCompilationState {
   current_source: u32,
   /// `Code::documents`.
   pub documents: Option<Arc<EaslMultiDocument>>,
+  pub(crate) lazy: LazyCopyBacks,
 }
 
 impl BytecodeCompilationState {
@@ -363,6 +603,7 @@ impl BytecodeCompilationState {
       instruction_sources: vec![],
       current_source: u32::MAX,
       documents: None,
+      lazy: LazyCopyBacks::default(),
     }
   }
   /// Compiles the instructions `compile` emits as compiled from `position`,
@@ -3013,6 +3254,7 @@ impl BytecodeCompilationState {
   pub(crate) fn finalize(
     self,
     init_function_index: Option<usize>,
+    deferred_copy_backs: Vec<DeferredCopyBack>,
   ) -> (BytecodeProgram, Vec<Arc<str>>) {
     let code: Code = Code {
       function_instructions: self.instructions,
@@ -3063,6 +3305,18 @@ impl BytecodeCompilationState {
       instruction_sources: self.instruction_sources,
       documents: self.documents,
       described_sources: None,
+      deferred_location_count: self.lazy.locations.len() as u16,
+      deferred_owner_count: self.lazy.owners.len() as u16,
+      deferred_copy_backs,
+      deferred_owner_bindings: {
+        let mut bindings = vec![u16::MAX; self.lazy.owners.len()];
+        for (global, &owner) in self.lazy.owners.iter() {
+          if let Some(&binding) = self.binding_indices.get(global) {
+            bindings[usize::from(owner)] = binding;
+          }
+        }
+        bindings
+      },
     };
     // The CPU runtime runs the initializers itself, with its host: they can
     // use builtins that run as host ops, like `string`.
@@ -3109,6 +3363,300 @@ impl BytecodeCompilationState {
       self.host_strings.push(s.into());
       (self.host_strings.len() - 1) as u16
     }
+  }
+  /// Makes the deferred locations overlapping slots `start..start + size`
+  /// current before they're touched (see `LazyCopyBacks`).
+  pub(crate) fn emit_location_checks(&mut self, start: u16, size: u16) {
+    if self.lazy.compiling_copy_backs {
+      return;
+    }
+    for index in self.lazy.overlapping_locations(start, size) {
+      self.push_instruction(Instruction {
+        op: Op::ResolveDeferred,
+        arg_positions: [index, 0, 0],
+        return_position: 0,
+      });
+    }
+  }
+  /// Registers the locations at `paths` within a value of type `t` at slot
+  /// `start`, returning their indices.
+  fn register_locations(
+    &mut self,
+    paths: &[Vec<Arc<str>>],
+    start: u16,
+    t: &Type,
+  ) -> Vec<u16> {
+    paths
+      .iter()
+      .filter_map(|path| {
+        let (offset, size) = vm_path_slots(t, path)?;
+        let slots = (start + offset, size);
+        if size == 0 {
+          return None;
+        }
+        Some(self.location_index(slots).unwrap_or_else(|| {
+          self.lazy.locations.push(slots);
+          (self.lazy.locations.len() - 1) as u16
+        }))
+      })
+      .collect()
+  }
+  /// Registers the locations in a variable's storage, at slot `start` with
+  /// type `t` (a `let`-bound `@var` named `local`, or the scope of frame
+  /// function `frame`), dropping their deferrals: the storage is getting a
+  /// new value.
+  pub(crate) fn register_variable_locations(
+    &mut self,
+    variable: VariableStorage,
+    start: u16,
+    t: &Type,
+  ) {
+    let paths = match variable {
+      VariableStorage::Local(local) => {
+        let Some(function) = &self.current_function else {
+          return;
+        };
+        self
+          .lazy
+          .candidates
+          .locals
+          .get(&(function.name.clone(), local.clone()))
+      }
+      VariableStorage::FrameScope(frame) => {
+        self.lazy.candidates.frame_scopes.get(frame)
+      }
+    };
+    let Some(paths) = paths.cloned() else {
+      return;
+    };
+    for index in self.register_locations(&paths, start, t) {
+      self.push_instruction(Instruction {
+        op: Op::DropDeferred,
+        arg_positions: [index, 0, 0],
+        return_position: 0,
+      });
+    }
+  }
+  /// Registers the locations in global `name` (one only the VM holds), at
+  /// slot `start` with type `t`.
+  pub(crate) fn register_global_locations(
+    &mut self,
+    name: &Arc<str>,
+    start: u16,
+    t: &Type,
+  ) {
+    if let Some(paths) = self.lazy.candidates.globals.get(name).cloned() {
+      self.register_locations(&paths, start, t);
+    }
+  }
+  /// The slots a place (a variable, or a field of one) occupies, when
+  /// they're static.
+  pub(crate) fn static_place_slots(
+    &self,
+    place: &TypedExp,
+  ) -> Option<(u16, u16)> {
+    match &place.kind {
+      ExpKind::Name(name) => {
+        if self.dynamic_array_memory.contains_key(name)
+          || self.dynamic_globals.contains_key(name)
+        {
+          return None;
+        }
+        let slot = self
+          .globals
+          .get(name)
+          .or_else(|| self.locals.get(name))
+          .copied()?;
+        Some((slot, vm_stack_size(&place.data.unwrap_known())))
+      }
+      ExpKind::Access(Accessor::Field(field_name), inner) => {
+        let (start, _) = self.static_place_slots(inner)?;
+        let Type::Struct(s) = inner.data.unwrap_known() else {
+          return None;
+        };
+        let mut offset = 0u16;
+        for field in s.fields.iter() {
+          if field.name == *field_name {
+            break;
+          }
+          offset += vm_stack_size(&field.field_type.unwrap_known());
+        }
+        Some((start + offset, vm_stack_size(&place.data.unwrap_known())))
+      }
+      _ => None,
+    }
+  }
+  /// When `assignment` is a dispatch's copy-back of a written capture's
+  /// global into the place it captured (`Program::add_dispatch_copy_backs`;
+  /// the globals are the compiler's, so nothing else reads one) and the
+  /// place is a deferrable location, defers it and returns true.
+  pub(crate) fn try_defer_copy_back(&mut self, args: &[TypedExp]) -> bool {
+    if self.lazy.compiling_copy_backs {
+      return false;
+    }
+    let ExpKind::Name(global) = &args[1].kind else {
+      return false;
+    };
+    let Some(&owner) = self.lazy.owners.get(global) else {
+      return false;
+    };
+    let Some(location) = self.deferrable_location(&args[0]) else {
+      return false;
+    };
+    let index = self.lazy.copy_back(
+      location,
+      owner,
+      global,
+      &args[0].data.unwrap_known(),
+      &args[0].source_trace,
+    );
+    self.push_instruction(Instruction {
+      op: Op::Defer,
+      arg_positions: [index, 0, 0],
+      return_position: 0,
+    });
+    true
+  }
+  /// The index of the location `place` is, when it's one.
+  fn deferrable_location(&self, place: &TypedExp) -> Option<u16> {
+    self.location_index(self.static_place_slots(place)?)
+  }
+  /// The index of the location at `slots`.
+  fn location_index(&self, slots: (u16, u16)) -> Option<u16> {
+    self
+      .lazy
+      .locations
+      .iter()
+      .position(|&location| location == slots)
+      .map(|index| index as u16)
+  }
+  /// Seeds a dispatched closure's capture: `seed` compiles the captured
+  /// value and writes it into the capture's globals. A written capture's
+  /// global may hold a deferred location's value: when that's this
+  /// capture's location, the global already holds its value, so seeding is
+  /// skipped; otherwise that location gets its value first.
+  fn emit_capture_seed(
+    &mut self,
+    capture: &LiftedCapture,
+    captured_value: &TypedExp,
+    seed: impl FnOnce(&mut Self),
+  ) {
+    let Some(&owner) = self.lazy.owners.get(&capture.global) else {
+      self.emit_read_only_capture_seed(capture, captured_value, seed);
+      return;
+    };
+    let skip = self.deferrable_location(captured_value).map(|location| {
+      let index = self.lazy.copy_back(
+        location,
+        owner,
+        &capture.global,
+        &captured_value.data.unwrap_known(),
+        &captured_value.source_trace,
+      );
+      let jump = self.instructions.len();
+      self.push_instruction(Instruction {
+        op: Op::JumpWhenDeferredAs,
+        arg_positions: [index, 0, 0],
+        return_position: 0,
+      });
+      jump
+    });
+    self.push_instruction(Instruction {
+      op: Op::ResolveOwner,
+      arg_positions: [owner, 0, 0],
+      return_position: 0,
+    });
+    seed(self);
+    if let Some(jump) = skip {
+      let end = self.instructions.len() as u32;
+      self.instructions[jump].arg_positions[1] = (end >> 16) as u16;
+      self.instructions[jump].arg_positions[2] = end as u16;
+    }
+  }
+  /// Seeds a capture the dispatched closure only reads. When the captured
+  /// value is a deferred location's, held by another capture's global, the
+  /// capture gets it by a copy on the GPU.
+  fn emit_read_only_capture_seed(
+    &mut self,
+    capture: &LiftedCapture,
+    captured_value: &TypedExp,
+    seed: impl FnOnce(&mut Self),
+  ) {
+    let binding = self.binding_indices.get(&capture.global).copied();
+    let location = (capture.split.is_none() && binding.is_some())
+      .then(|| self.deferrable_location(captured_value))
+      .flatten();
+    let Some(location) = location else {
+      seed(self);
+      return;
+    };
+    let owner_binding = self.take_stack_slot(1);
+    self.push_instruction(Instruction {
+      op: Op::DeferredOwnerBinding,
+      arg_positions: [location, 0, 0],
+      return_position: owner_binding,
+    });
+    let to_seed = self.instructions.len();
+    self.push_instruction(Instruction {
+      op: Op::JumpWhenNot,
+      arg_positions: [owner_binding, 0, 0],
+      return_position: 0,
+    });
+    self.emit_host_op(HostOp::CopyBindingOnGpu {
+      binding: binding.unwrap(),
+      source_slot: owner_binding,
+    });
+    let to_end = self.instructions.len();
+    self.push_instruction(Instruction {
+      op: Op::Jump,
+      arg_positions: [0, 0, 0],
+      return_position: 0,
+    });
+    let seed_start = self.instructions.len() as u32;
+    self.instructions[to_seed].arg_positions[1] = (seed_start >> 16) as u16;
+    self.instructions[to_seed].arg_positions[2] = seed_start as u16;
+    seed(self);
+    let end = self.instructions.len() as u32;
+    self.instructions[to_end].arg_positions[0] = (end >> 16) as u16;
+    self.instructions[to_end].arg_positions[1] = end as u16;
+  }
+  /// Compiles the deferred copy-backs' functions, each assigning its
+  /// capture's global to its location (bound as a local named for the
+  /// purpose).
+  pub(crate) fn compile_deferred_copy_backs(
+    &mut self,
+    names: &RwLock<NameContext>,
+  ) -> Vec<DeferredCopyBack> {
+    self.lazy.compiling_copy_backs = true;
+    let copy_backs = mem::take(&mut self.lazy.copy_backs);
+    let compiled = copy_backs
+      .into_iter()
+      .map(|(location, owner, global, value_type, source_trace)| {
+        let mut names = names.write().unwrap();
+        let function_name = names.gensym("deferred-copy-back");
+        let place = names.gensym("deferred-location");
+        drop(names);
+        self.open_function(function_name, 0);
+        self
+          .locals
+          .insert(place.clone(), self.lazy.locations[location as usize].0);
+        let b = ExpBuilder::at(&source_trace);
+        b.assign(
+          b.name(&place, &value_type),
+          global_read(&b, &global, &value_type),
+        )
+        .compile_to_bytecode(CompilePosition::Value, self);
+        self.locals.remove(&place);
+        self.close_function();
+        DeferredCopyBack {
+          function: (self.finished_functions.len() - 1) as u16,
+          location,
+          owner,
+        }
+      })
+      .collect();
+    self.lazy.compiling_copy_backs = false;
+    compiled
   }
   /// Emits a GPU→CPU sync check for each GPU-bound global in `names` — the
   /// VM equivalent of the tree-walker's `check_cpu_readable` before an
@@ -3237,10 +3785,12 @@ impl BytecodeCompilationState {
       for (capture, captured_value) in
         captures.fields.iter().zip(captured.iter())
       {
-        let value_pos = captured_value
-          .compile_to_bytecode(CompilePosition::Value, self)
-          .unwrap();
-        self.emit_lifted_capture_write(capture, value_pos);
+        self.emit_capture_seed(capture, captured_value, |state| {
+          let value_pos = captured_value
+            .compile_to_bytecode(CompilePosition::Value, state)
+            .unwrap();
+          state.emit_lifted_capture_write(capture, value_pos);
+        });
       }
     }
     (entry_name, read_indices, write_indices)
@@ -4357,10 +4907,17 @@ impl TypedExp {
           args[0].data.unwrap_known(),
           Type::Array(Some(ConcreteArraySize::Unsized), _)
         ) {
-          // runtime-sized array *value*: length via its heap id
+          // runtime-sized array *value*: length via its heap id. A
+          // dispatch never changes an array's length, so a deferred
+          // location's length is current already.
+          state.lazy.skip_place_check = matches!(
+            args[0].kind,
+            ExpKind::Name(_) | ExpKind::Access(Accessor::Field(_), _)
+          );
           let heap_id_slot = args[0]
             .compile_to_bytecode(CompilePosition::Value, state)
             .unwrap();
+          state.lazy.skip_place_check = false;
           let dest = state.take_stack_slot(1);
           state.push_instruction(Instruction {
             op: Op::HeapLen,
@@ -4776,17 +5333,21 @@ impl TypedExp {
           let scope_slot = if let ExpKind::Application(_, captured) =
             &args[0].kind
           {
-            let scope_size = {
+            let scope_type = {
               let f = stashed_frame_fn.read().unwrap();
               let Type::Function(signature) = f.expression.data.unwrap_known()
               else {
                 panic!()
               };
-              vm_stack_size(
-                &signature.args.last().unwrap().0.var_type.unwrap_known(),
-              )
+              signature.args.last().unwrap().0.var_type.unwrap_known()
             };
+            let scope_size = vm_stack_size(&scope_type);
             let scope_slot = state.take_stack_slot(scope_size);
+            state.register_variable_locations(
+              VariableStorage::FrameScope(&frame_name),
+              scope_slot,
+              &scope_type,
+            );
             let mut offset = 0u16;
             for captured_value in captured {
               let value_pos = captured_value
@@ -5250,6 +5811,10 @@ impl TypedExp {
           panic!()
         };
         let f_name = f_name.clone();
+        if state.cpu_mode && &*f_name == "=" && state.try_defer_copy_back(args)
+        {
+          return None;
+        }
         // Mirrors the tree-walker's sync behavior: reads sync at each read
         // site (`emit_read_check`), and after the application, the globals
         // it writes itself (through its mutable-reference arguments) are
@@ -5363,6 +5928,17 @@ impl TypedExp {
               RefArgBinding::DynRegion { region, stride }
             } else {
               state.take_elements = takes_target && i == 0;
+              // A function given a variable by reference checks its own
+              // accesses to it.
+              state.lazy.skip_place_check = *ownership != Ownership::Owned
+                && matches!(
+                  abstract_f.implementation,
+                  FunctionImplementationKind::Composite(_)
+                )
+                && matches!(
+                  arg.kind,
+                  ExpKind::Name(_) | ExpKind::Access(Accessor::Field(_), _)
+                );
               let slot = arg
                 .compile_to_bytecode(
                   CompilePosition::from_ownership(*ownership),
@@ -5370,6 +5946,7 @@ impl TypedExp {
                 )
                 .unwrap();
               state.take_elements = false;
+              state.lazy.skip_place_check = false;
               RefArgBinding::Slot(slot)
             }
           })
@@ -5620,6 +6197,7 @@ impl TypedExp {
         result_pos
       }
       Name(name) => {
+        let check_place = !mem::take(&mut state.lazy.skip_place_check);
         state.emit_read_check(name);
         if state.shared_atomics.contains(name) {
           state.push_instruction(Instruction {
@@ -5676,6 +6254,12 @@ impl TypedExp {
           .copied()
           .or_else(|| state.locals.get(name).copied())
         {
+          if check_place && !state.lazy.locations.is_empty() {
+            state.emit_location_checks(
+              slot,
+              vm_stack_size(&self.data.unwrap_known()),
+            );
+          }
           return Some(slot);
         }
         // Unit enum variant referenced by name: emit discriminant constant
@@ -5776,6 +6360,13 @@ impl TypedExp {
           if matches!(value.kind, ExpKind::Uninitialized) {
             let size = vm_stack_size(&value.data.unwrap_known());
             let slot = state.take_stack_slot(size);
+            if *kind == VariableKind::Var {
+              state.register_variable_locations(
+                VariableStorage::Local(name),
+                slot,
+                &value.data.unwrap_known(),
+              );
+            }
             state.locals.insert(name.clone(), slot);
           } else {
             let value_pos = value
@@ -5811,6 +6402,19 @@ impl TypedExp {
               state.locals.insert(name.clone(), slot);
             } else {
               state.locals.insert(name.clone(), value_pos);
+            }
+            // A deferral into a `@var`'s slots is dropped as it gets its
+            // value, which must not dispatch: the dispatch could complete
+            // an earlier deferral into them while the value is being built
+            // there.
+            if *kind == VariableKind::Var
+              && !value.may_dispatch(&mut state.effects_memo)
+            {
+              state.register_variable_locations(
+                VariableStorage::Local(name),
+                state.locals[name],
+                &t,
+              );
             }
           }
         }
@@ -6535,8 +7139,15 @@ impl TypedExp {
             Some(result_position)
           }
           Accessor::Field(field_name) => {
+            // A field of a variable checks only its own slots.
+            let check_place = !mem::take(&mut state.lazy.skip_place_check);
+            state.lazy.skip_place_check = matches!(
+              exp.kind,
+              ExpKind::Name(_) | ExpKind::Access(Accessor::Field(_), _)
+            );
             let inner_exp_pos =
               exp.compile_to_bytecode(position, state).unwrap();
+            state.lazy.skip_place_check = false;
             let Type::Struct(s) = exp.data.unwrap_known() else {
               panic!()
             };
@@ -6546,6 +7157,12 @@ impl TypedExp {
                 break;
               }
               offset += vm_stack_size(&field.field_type.unwrap_known());
+            }
+            if check_place && !state.lazy.locations.is_empty() {
+              state.emit_location_checks(
+                inner_exp_pos + offset,
+                vm_stack_size(&self.data.unwrap_known()),
+              );
             }
             Some(inner_exp_pos + offset)
           }
@@ -6593,6 +7210,28 @@ impl TypedExp {
       Uninitialized | Wildcard | Unit => None,
     }
   }
+}
+
+/// The VM word offset and size of the field at `path` within a value of
+/// type `t` (closures laid out as their scopes), when it has one.
+fn vm_path_slots(t: &Type, path: &[Arc<str>]) -> Option<(u16, u16)> {
+  let Some((field, rest)) = path.split_first() else {
+    return Some((0, vm_stack_size(t)));
+  };
+  let Type::Struct(s) = t.closure_data_type().unwrap_or_else(|| t.clone())
+  else {
+    return None;
+  };
+  let mut offset = 0;
+  for struct_field in s.fields.iter() {
+    let field_type = struct_field.field_type.unwrap_known();
+    if &struct_field.name == field {
+      let (inner_offset, size) = vm_path_slots(&field_type, rest)?;
+      return Some((offset + inner_offset, size));
+    }
+    offset += vm_stack_size(&field_type);
+  }
+  None
 }
 
 /// The VM word offset of the field at `path` within a value of type `t`

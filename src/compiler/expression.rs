@@ -1327,6 +1327,13 @@ impl TypedExp {
       .flat_map(|arg| arg.closure_captures_written().unwrap_or_default())
       .collect()
   }
+  /// Whether evaluating this can dispatch GPU work.
+  pub(crate) fn may_dispatch(&self, memo: &mut EffectsMemo) -> bool {
+    self.effects_with(memo).0.iter().any(|effect| {
+      matches!(effect, Effect::CPUExclusiveFunction(name)
+        if dispatched_function_count(name) > 0)
+    })
+  }
   /// The function type of a closure's scope construction.
   pub(crate) fn closure_signature(&self) -> Option<FunctionSignature> {
     let Application(constructor, _) = &self.kind else {

@@ -15,7 +15,10 @@ use std::path::Path;
 // and that genuine ones still do. Each test runs data/sync/<name>.easl on
 // the real GPU and golden-matches the ordered trace of uploads, readbacks,
 // and prints against data/sync/<name>.txt (`upload: <var>` /
-// `readback: <var>` / `print: <text>`, one per line).
+// `readback: <var>` / `print: <text>`, one per line). The VM defers copying
+// dispatched closures' writes back into what they captured until the CPU
+// touches it, so where its trace differs it's matched against
+// data/sync/<name>.vm.txt instead.
 
 fn run_sync_test(name: &str) {
   let expected = fs::read_to_string(format!("./data/sync/{name}.txt"))
@@ -27,14 +30,16 @@ fn run_sync_test(name: &str) {
       let errors = program.validate_raw_program(CompilerTarget::WGSL);
       assert!(errors.is_empty(), "{name}: compile errors: {errors:#?}");
       common::assert_valid_wgsl(&program);
-      // Both CPU runtimes must produce the identical transfer trace.
+      let vm_expected =
+        fs::read_to_string(format!("./data/sync/{name}.vm.txt"))
+          .unwrap_or_else(|_| expected.clone());
       run_sync_test_on(
         name,
         program.clone(),
         &expected,
         CpuRuntime::TreeWalking,
       );
-      run_sync_test_on(name, program, &expected, CpuRuntime::BytecodeVm);
+      run_sync_test_on(name, program, &vm_expected, CpuRuntime::BytecodeVm);
     }
     Ok(Ok((document, Err(errors)))) => {
       panic!("{name}: {}", errors.describe(&document));
@@ -108,6 +113,15 @@ sync_test!(gpu_only_dataflow_no_readback);
 // scopes travel CPU→GPU as implicit bindings; nothing ever comes back.
 sync_test!(gpu_only_dataflow_closure_no_readback);
 sync_test!(gpu_written_capture_readback);
+// The VM keeps a dispatched closure's writes on the GPU until the CPU
+// touches what it captured.
+sync_test!(deferred_capture_copy_backs);
+// ...and gives a closure reading them a copy made on the GPU.
+sync_test!(deferred_capture_gpu_copy);
+// ...and reads a runtime-sized array's length without reading it back.
+sync_test!(deferred_capture_lengths);
+// ...into every kind of place it can, and no others.
+sync_test!(deferred_capture_places);
 // Positive control: reading an element of a GPU-written array on the CPU
 // syncs exactly once, before the first print consumes the value.
 sync_test!(cpu_read_after_dispatch_syncs);

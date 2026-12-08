@@ -3750,6 +3750,8 @@ pub enum BufferUpload {
   Data(Vec<u8>),
   /// Zero-fill `byte_count` bytes on the GPU side (no CPU allocation needed).
   Clear { byte_count: u64 },
+  /// Copy another binding's buffer, on the GPU.
+  CopyFrom((u8, u8)),
   /// Bind a texture to a texture binding.
   Texture(TextureHandle),
   /// Set a sampler binding's settings.
@@ -4696,6 +4698,9 @@ pub trait IOManager: Sized {
   /// `record_gpu_to_cpu_sync`, test IO managers override this to assert on
   /// upload behavior; production implementations keep this default no-op.
   fn record_cpu_to_gpu_sync(&mut self, _name: &Arc<str>) {}
+  /// Called when a binding gets another's value by a copy on the GPU
+  /// (`BufferUpload::CopyFrom`); test IO managers override it.
+  fn record_gpu_copy(&mut self, _name: &Arc<str>) {}
   /// Called when this thread publishes a thread-shared variable's snapshot
   /// at an iteration boundary. Test IO managers override this to pin
   /// exactly when cross-thread syncs happen (spurious publications are
@@ -5676,6 +5681,10 @@ impl IOManager for CaptureIO {
     self.sync_trace.push(format!("upload: {name}"));
   }
 
+  fn record_gpu_copy(&mut self, name: &Arc<str>) {
+    self.sync_trace.push(format!("gpu-copy: {name}"));
+  }
+
   fn record_draw(
     &mut self,
     vert: u16,
@@ -6013,6 +6022,9 @@ pub struct EvaluationEnvironment<IO: IOManager> {
   last_vm_midi_generation: Option<u64>,
   /// Sync state for each GPU-bound variable, keyed by name.
   buffer_states: HashMap<Arc<str>, SharedBufferState>,
+  /// Bindings that get another binding's value by a copy on the GPU, with
+  /// it (see `HostOp::CopyBindingOnGpu`).
+  gpu_copies: HashMap<Arc<str>, Arc<str>>,
   /// Render target for subsequent `dispatch-render-shaders` calls. None means
   /// render to the screen. Set by `set-render-target`, reset by
   /// `reset-render-target`.
@@ -6365,6 +6377,7 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
       last_vm_midi_generation: None,
       window_info_bindings,
       buffer_states,
+      gpu_copies: HashMap::new(),
       current_render_target: None,
       render_settings: RenderSettings::default(),
       audio_settings: AudioStreamSettings::default(),
@@ -6705,6 +6718,20 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
       {
         continue;
       }
+      if let Some(source) = self.gpu_copies.remove(name) {
+        let source = self
+          .binding_vars
+          .iter()
+          .find(|(_, binding, ..)| *binding == source)
+          .map(|(gb, ..)| (gb.group, gb.binding))
+          .expect("a GPU copy's source is a binding");
+        result.push(((gb.group, gb.binding), BufferUpload::CopyFrom(source)));
+        self.io.record_gpu_copy(name);
+        self
+          .buffer_states
+          .insert(name.clone(), SharedBufferState::Synced);
+        continue;
+      }
       let value = self
         .bindings
         .get(name)
@@ -6778,6 +6805,14 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
     }
   }
 
+  /// Makes binding `name` get `source`'s value by a copy on the GPU, before
+  /// the next GPU work that uses it.
+  fn copy_binding_on_gpu(&mut self, name: &Arc<str>, source: &Arc<str>) {
+    self.gpu_copies.insert(name.clone(), source.clone());
+    self
+      .buffer_states
+      .insert(name.clone(), SharedBufferState::GPUOutOfDate);
+  }
   /// Marks GPU-bound vars in `names` as GPUOutOfDate (CPU wrote them).
   fn mark_cpu_written(&mut self, names: &[Arc<str>]) {
     for name in names {
@@ -6789,6 +6824,7 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
         }
       }
       if self.is_binding_var(name) {
+        self.gpu_copies.remove(name);
         self
           .buffer_states
           .insert(name.clone(), SharedBufferState::GPUOutOfDate);
@@ -10052,6 +10088,17 @@ fn vm_host_call<IO: IOManager>(
         dyn_memory,
         code,
       )?;
+    }
+    HostOp::CopyBindingOnGpu {
+      binding,
+      source_slot,
+    } => {
+      let source = stack[usize::from(*source_slot)] as usize - 1;
+      slots_dirty[usize::from(*binding)] = false;
+      env.copy_binding_on_gpu(
+        &code.host_bindings[usize::from(*binding)].name,
+        &code.host_bindings[source].name,
+      );
     }
     HostOp::MarkCpuWritten { binding } => {
       let b = &code.host_bindings[*binding as usize];

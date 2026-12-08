@@ -490,7 +490,11 @@ impl LiftedCapture {
 }
 
 /// A read of the global `name`, of type `t`.
-fn global_read(b: &ExpBuilder, name: &Arc<str>, t: &Type) -> TypedExp {
+pub(crate) fn global_read(
+  b: &ExpBuilder,
+  name: &Arc<str>,
+  t: &Type,
+) -> TypedExp {
   let mut read = b.name(name, t);
   read.data.is_globally_bound = true;
   read
