@@ -11,6 +11,7 @@
 
 use fsexp::{Ast, EncloserOrOperator, syntax::ContainsEncloserOrOperator};
 use std::fmt::Debug;
+use std::str::FromStr;
 
 use crate::{
   compiler::{
@@ -156,6 +157,28 @@ fn push_literal_words<
     _ => return None,
   }
   Some(())
+}
+
+/// The word of the scalar of type `t` that `text` writes, read leniently:
+/// any of the compiler's literal spellings for `t` (`5u`, `5`, `5.`, …),
+/// the other spellings Rust reads (`1e3`, `.5`, `+5`), and for `f32`,
+/// `NaN`, `inf`, and `-inf`, with whitespace around it.
+pub(crate) fn lenient_scalar_word(text: &str, t: &Type) -> Option<u32> {
+  let text = text.trim();
+  // Rust's reading of the text, then of it without the type's suffix
+  // (which `inf` would lose its `f` to).
+  fn read<T: FromStr>(text: &str, suffix: char) -> Option<T> {
+    text
+      .parse()
+      .ok()
+      .or_else(|| text.strip_suffix(suffix)?.parse().ok())
+  }
+  scalar_word(text, t).or_else(|| match t {
+    Type::F32 => read::<f32>(text, 'f').map(f32::to_bits),
+    Type::I32 => read::<i32>(text, 'i').map(|value| value as u32),
+    Type::U32 => read::<u32>(text, 'u'),
+    _ => None,
+  })
 }
 
 /// One scalar's word, using the compiler's own number-literal rules.

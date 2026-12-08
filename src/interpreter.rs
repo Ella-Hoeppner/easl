@@ -48,8 +48,9 @@ use crate::compiler::{
   wgsl::SAMPLE_RATE_VAR,
 };
 use crate::external::ExternalVars;
+use crate::literal::{lenient_scalar_word, type_source};
 use crate::midi_out::{MidiMessage, MidiOutKind, sysex_message};
-use crate::parse::EaslMultiDocument;
+use crate::parse::{EaslMultiDocument, escape_string_literal};
 use crate::precompiled::PrecompiledProgram;
 use crate::render_settings::{RenderSetting, RenderSettings};
 use crate::thread_sync::{
@@ -140,12 +141,70 @@ pub enum InternalEvalError {
   ControlFlowExceptionEscapedToTopLevel(Arc<str>),
 }
 
+/// A `parse` whose text writes no value of its type.
+#[derive(Clone, PartialEq, Debug, Error)]
+#[error("`parse` couldn't read {text} as a value of type `{type_name}`")]
+pub struct Unparsable {
+  /// The text as a string literal, shortened when it's long.
+  text: String,
+  type_name: String,
+}
+
+/// The VM words of what `(parse text)` gives as type `t`, or with
+/// `optional`, of what `(try-parse text)` gives as type `t`, an
+/// `(Option T)`: `None` where `parse` would fail. Both runtimes parse
+/// through it.
+pub(crate) fn parse_words(
+  text: &str,
+  t: &Type,
+  optional: bool,
+) -> Result<Vec<u32>, EvalError> {
+  let target = if optional {
+    let Type::Enum(option) = t else {
+      panic!("`try-parse` gives an `Option`")
+    };
+    option
+      .variants
+      .iter()
+      .map(|variant| variant.inner_type.kind.unwrap_known())
+      .find(|inner| *inner != Type::Unit)
+      .expect("an `Option` has a variant holding a value")
+  } else {
+    t.clone()
+  };
+  let parsed = lenient_scalar_word(text, &target);
+  if optional {
+    // `Some` is `Option`'s second variant.
+    let mut words = vec![0; vm_words_of(t)];
+    if let Some(word) = parsed {
+      words[0] = 1;
+      words[1] = word;
+    }
+    return Ok(words);
+  }
+  let Some(word) = parsed else {
+    let mut shown: String = text.chars().take(60).collect();
+    if shown.len() < text.len() {
+      shown.push('…');
+    }
+    return Err(EvalError::Userspace(UserspaceEvalError::Unparsable(
+      Box::new(Unparsable {
+        text: format!("\"{}\"", escape_string_literal(&shown)),
+        type_name: type_source(&target),
+      }),
+    )));
+  };
+  Ok(vec![word])
+}
+
 #[derive(Clone, PartialEq, Debug, Error)]
 pub enum UserspaceEvalError {
   #[error("Compilation error: {0}")]
   CompilationError(Box<CompileError>),
   #[error("{0}")]
   Trap(Trap),
+  #[error("{0}")]
+  Unparsable(Box<Unparsable>),
   #[error(
     "`dispatch-compute-shader` was called with {count} \
      workgroups in the {dimension} dimension, but this GPU supports at most \
@@ -2403,6 +2462,13 @@ fn apply_builtin_fn<IO: IOManager>(
       let s = args[0].0.format_for_print(&args[0].1, env, false)?;
       Ok(Value::String(s))
     }
+    "parse" | "try-parse" => {
+      let Value::String(text) = &args[0].0 else {
+        panic!("`{f_name}` was given a non-string")
+      };
+      let words = parse_words(text, &return_type, &*f_name == "try-parse")?;
+      Ok(Value::from_vm_words(&return_type, &words))
+    }
     "concat" if matches!(args[0].0, Value::String(_)) => {
       let (Value::String(a), Value::String(b)) = (&args[0].0, &args[1].0)
       else {
@@ -3109,7 +3175,11 @@ impl Value {
     Ok(match (self, t) {
       (Value::Prim(Primitive::F32(f)), _) => {
         let s = f.to_string();
-        if s.contains('.') { s } else { format!("{s}.") }
+        if s.contains('.') || !f.is_finite() {
+          s
+        } else {
+          format!("{s}.")
+        }
       }
       (Value::Prim(Primitive::I32(i)), _) => i.to_string(),
       (Value::Prim(Primitive::U32(u)), _) => format!("{u}u"),
@@ -10027,6 +10097,19 @@ fn vm_host_call<IO: IOManager>(
       });
       release_heap_id(heap, heap_free, stack[*dest as usize]);
       stack[*dest as usize] = alloc_heap_cell(heap, heap_free, cell);
+    }
+    HostOp::Parse {
+      text_slot,
+      ty,
+      dest,
+      optional,
+    } => {
+      let text =
+        words_to_string(heap_string_words(heap, stack[*text_slot as usize]));
+      let words =
+        parse_words(&text, &code.host_types[*ty as usize], *optional)?;
+      stack[*dest as usize..*dest as usize + words.len()]
+        .copy_from_slice(&words);
     }
     HostOp::Stringify { slot, ty, dest } => {
       let t = &code.host_types[*ty as usize];

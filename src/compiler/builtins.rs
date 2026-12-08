@@ -2564,6 +2564,34 @@ fn string_functions() -> Vec<AbstractFunctionSignature> {
       return_type: string.clone(),
       ..Default::default()
     },
+    // `(parse text)` — the value of type `T` that `text` writes, the inverse
+    // of `string`; a runtime error when it writes none. `try-parse` gives
+    // `None` instead.
+    AbstractFunctionSignature {
+      name: "parse".into(),
+      generic_args: vec![(
+        "T".into(),
+        GenericArgument::Type(vec![TypeConstraint::scalar_or_bool()]),
+        SourceTrace::empty(),
+      )],
+      arg_types: vec![string.clone().owned()],
+      return_type: AbstractType::Generic("T".into()),
+      ..Default::default()
+    },
+    AbstractFunctionSignature {
+      name: "try-parse".into(),
+      generic_args: vec![(
+        "T".into(),
+        GenericArgument::Type(vec![TypeConstraint::scalar_or_bool()]),
+        SourceTrace::empty(),
+      )],
+      arg_types: vec![string.clone().owned()],
+      return_type: AbstractType::AbstractEnum(Arc::new(
+        option_enum()
+          .fill_abstract_generics(vec![AbstractType::Generic("T".into())]),
+      )),
+      ..Default::default()
+    },
     AbstractFunctionSignature {
       name: "concat".into(),
       arg_types: vec![string.clone().owned(), string.clone().owned()],

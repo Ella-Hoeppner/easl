@@ -1,0 +1,10 @@
+`parse` couldn't read "12 apples" as a value of type `u32`
+data/cpu/parse_error.easl
+6 | (defn read-count [text: String]: u32
+7 |   (parse text))
+      ^^^^^^^^^^^^
+called from:
+data/cpu/parse_error.easl
+11 |   (print (read-count "3u"))
+12 |   (print (read-count saved)))
+              ^^^^^^^^^^^^^^^^^^

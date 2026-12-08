@@ -1260,6 +1260,15 @@ pub(crate) enum HostOp {
     ty: u16,
     dest: u16,
   },
+  /// `(parse text)`, or with `optional`, `(try-parse text)`: the value of
+  /// type `host_types[ty]` (the call's) that the string in `text_slot`
+  /// writes, stored at `dest` (see `parse_words`).
+  Parse {
+    text_slot: u16,
+    ty: u16,
+    dest: u16,
+    optional: bool,
+  },
 }
 
 /// WGSL's `pack2x16float`: each component rounded to the nearest IEEE

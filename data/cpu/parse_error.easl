@@ -1,0 +1,12 @@
+; `parse` of text that writes no value of its type is a runtime error at
+; the call, the same on both runtimes. (Settings files read with `parse`
+; can fall back on `try-parse` instead.)
+(def saved: String "12 apples")
+
+(defn read-count [text: String]: u32
+  (parse text))
+
+@cpu
+(defn main []
+  (print (read-count "3u"))
+  (print (read-count saved)))

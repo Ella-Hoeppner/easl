@@ -1445,6 +1445,19 @@ error_test!(
   CompileErrorKind::UseOfVariableCapturedByLetClosure("x".to_string()),
 );
 error_test!(
+  parse_unreadable_type_failure,
+  CompileErrorKind::UnsatisfiedTypeConstraint(
+    TypeDescription::Function {
+      arg_types: vec![],
+      return_type: Box::new(TypeStateDescription::Known(TypeDescription::F32)),
+    },
+    TypeConstraintDescription {
+      name: "ScalarOrBool".into(),
+      args: vec![]
+    }
+  )
+);
+error_test!(
   global_ref_alias_failure,
   CompileErrorKind::AliasedGlobalRefArg(
     "reads-global".to_string(),

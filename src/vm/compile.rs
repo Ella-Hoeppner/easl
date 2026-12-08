@@ -5186,6 +5186,21 @@ impl TypedExp {
         });
         Some(Some(dest))
       }
+      "parse" | "try-parse" => {
+        let text_slot = args[0]
+          .compile_to_bytecode(CompilePosition::Value, state)
+          .unwrap();
+        let t = self.data.unwrap_known();
+        let ty = state.host_type_index(&t);
+        let dest = state.take_stack_slot(vm_stack_size(&t));
+        state.emit_host_op(HostOp::Parse {
+          text_slot,
+          ty,
+          dest,
+          optional: f_name == "try-parse",
+        });
+        Some(Some(dest))
+      }
       "string" => {
         let arg = &args[0];
         let slot = arg

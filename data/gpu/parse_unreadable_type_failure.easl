@@ -1,0 +1,6 @@
+; `parse` reads only types whose values have a written form: never a
+; function or closure.
+@cpu
+(defn main []
+  (let [f: (Fn [] f32) (parse "(fn [] 1.)")]
+    (print (f))))
