@@ -1,0 +1,120 @@
+; `parse` reads back what `string` writes for every kind of value: structs
+; (vectors and matrices too), enums (unit variants, payloads, several
+; values, `Option`), fixed and runtime-sized arrays (nested, empty),
+; generic instances, and strings holding quotes, backslashes, and line
+; breaks. Each value is printed, written, read back, and written again,
+; which must give the same text. Reading is lenient where the type
+; decides: qualified names, whitespace and comments, and a vector
+; constructor given one component.
+(enum Shape
+  Point
+  (Circle f32)
+  (Box vec2f vec2f))
+
+(struct (Pair A B)
+  first: A
+  second: B)
+
+(struct Track
+  name: String
+  gain: f32
+  muted: bool
+  steps: [8: u32]
+  shapes: [Shape]
+  layers: [[f32]])
+
+(mod geometry
+     (struct Point
+       x: f32
+       y: f32))
+
+; Read once, before the program runs.
+(def defaults: (Pair f32 [String])
+     (parse "(Pair 0.5 [\"a\" \"b c\"])"))
+
+(defn (load-or T: Serializable)
+      [text: String
+       default: T]: T
+      (match (try-parse text)
+        (Some value) value
+        None default))
+
+(defn (round-trip T: Serializable)
+      [value: T]
+      (let [text (string value)
+            back: T (parse text)]
+        (print text)
+        (print (== (string back) text))))
+
+@cpu
+(defn main []
+  (round-trip (vec3f 1. -2.5 0.1))
+  (round-trip (vec4u 1u 2u 3u 4u))
+  (round-trip (mat2x3f (vec3f 1. 2. 3.)
+                       (vec3f 4. 5. 6.)))
+  (round-trip Shape/Point)
+  (round-trip (Shape/Circle 0.5))
+  (round-trip (Shape/Box (vec2f 0.) (vec2f 1. 2.)))
+  (round-trip (Some (Shape/Circle 2.)))
+  (round-trip (Pair 1.5 7u))
+  (round-trip [(vec2i 1i -1i) (vec2i 2i -2i)])
+  (round-trip "plain text, not quoted at the top")
+  (round-trip ["one"
+               "two \"quoted\""
+               "back\\slash"
+               "two\nlines"
+               ""])
+  (round-trip (into-dynamic-array [[1. 2.] [3. 4.]]))
+  (round-trip (Track "lead \"synth\""
+                     0.75
+                     false
+                     [1u 0u 0u 1u 0u 1u 0u 0u]
+                     (into-dynamic-array [Shape/Point (Shape/Circle 1.)])
+                     (into-dynamic-array
+                       [(into-dynamic-array [0.1 0.2])
+                        (into-dynamic-array [])])))
+  ; Lenient reading.
+  (let [spread: Track
+         (parse
+           "; a saved track
+                              (Track \"pad\"   1
+                                     true
+                                     [0 1 2 3 4 5 6 7]   ; plain integers
+                                     [Shape/Point (Shape/Circle .5)]
+                                     [[] [1e2]])")
+        point: geometry/Point (parse "(geometry/Point 1. 2.)")
+        bare-point: geometry/Point (parse "(Point 3. 4.)")
+        splat: vec3f (parse "(vec3f 2.)")]
+    (print spread)
+    (print point)
+    (print bare-point)
+    (print splat))
+  ; Text that writes no value of the type, and a fallback for it.
+  (let [missing-field: (Option (Pair f32 u32)) (try-parse "(Pair 1.)")
+        wrong-head: (Option (Pair f32 u32)) (try-parse "(Point 1. 2u)")
+        unknown-variant: (Option Shape) (try-parse "(Triangle 1.)")
+        unit-with-value: (Option Shape) (try-parse "(Point 1.)")
+        short-array: (Option [3: f32]) (try-parse "[1. 2.]")
+        unquoted-string: (Option [String]) (try-parse "[one two]")
+        two-values: (Option vec2f) (try-parse "(vec2f 1.) (vec2f 2.)")
+        broken: (Option vec2f) (try-parse "(vec2f 1. 2.")]
+    (print missing-field)
+    (print wrong-head)
+    (print unknown-variant)
+    (print unit-with-value)
+    (print short-array)
+    (print unquoted-string)
+    (print two-values)
+    (print broken)
+    (print (load-or "(Pair 2. 3u)" (Pair 0. 0u)))
+    (print (load-or "corrupted" (Pair 0. 0u))))
+  (print defaults)
+  ; Read again and again into the same place, each time replacing the
+  ; strings and arrays read the time before.
+  (let [@var total 0u]
+    (for [i 0u (< i 4u) (+= i 1u)]
+      (let [layers: [[String]] (parse (string [[(string i) "x"] ["y" "z"]]))]
+        (+= total
+            (+ (length ((layers 0u) 0u))
+               (array-length layers)))))
+    (print total)))

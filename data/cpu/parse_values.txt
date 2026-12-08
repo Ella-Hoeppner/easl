@@ -1,0 +1,43 @@
+"(vec3f 1. -2.5 0.1)"
+true
+"(vec4u 1u 2u 3u 4u)"
+true
+"(mat2x3f (vec3f 1. 2. 3.) (vec3f 4. 5. 6.))"
+true
+"Point"
+true
+"(Circle 0.5)"
+true
+"(Box (vec2f 0. 0.) (vec2f 1. 2.))"
+true
+"(Some (Circle 2.))"
+true
+"(Pair 1.5 7u)"
+true
+"[(vec2i 1 -1) (vec2i 2 -2)]"
+true
+"plain text, not quoted at the top"
+true
+"[\"one\" \"two \\\"quoted\\\"\" \"back\\\\slash\" \"two
+lines\" \"\"]"
+true
+"[[1. 2.] [3. 4.]]"
+true
+"(Track \"lead \\\"synth\\\"\" 0.75 false [1u 0u 0u 1u 0u 1u 0u 0u] [Point (Circle 1.)] [[0.1 0.2] []])"
+true
+(Track "pad" 1. true [0u 1u 2u 3u 4u 5u 6u 7u] [Point (Circle 0.5)] [[] [100.]])
+(Point 1. 2.)
+(Point 3. 4.)
+(vec3f 2. 2. 2.)
+None
+None
+None
+None
+None
+None
+None
+None
+(Pair 2. 3u)
+(Pair 0. 0u)
+(Pair 0.5 ["a" "b c"])
+16u

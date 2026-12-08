@@ -48,7 +48,7 @@ use crate::compiler::{
   wgsl::SAMPLE_RATE_VAR,
 };
 use crate::external::ExternalVars;
-use crate::literal::{lenient_scalar_word, type_source};
+use crate::literal::type_source;
 use crate::midi_out::{MidiMessage, MidiOutKind, sysex_message};
 use crate::parse::{EaslMultiDocument, escape_string_literal};
 use crate::precompiled::PrecompiledProgram;
@@ -56,13 +56,15 @@ use crate::render_settings::{RenderSetting, RenderSettings};
 use crate::thread_sync::{
   AtomicOp, AtomicWords, NativeAtomicWords, participant,
 };
+use crate::value_text::{read_value, written_string, written_struct_name};
 use crate::video::VideoRegistry;
 use crate::vm::bytecode::{
-  BytecodeProgram, DynMemory, HeapCell, SharedAtomic, Trap, alloc_heap_cell,
-  heap_index, heap_string_words, pack_2x16_float, release_heap_id,
-  string_to_words, unpack_2x16_float, words_to_string,
+  BytecodeProgram, DynMemory, HeapCell, SharedAtomic, Trap, ValueLayout,
+  alloc_heap_cell, heap_index, heap_string_words, pack_2x16_float,
+  release_heap_id, string_to_words, unpack_2x16_float, words_to_string,
 };
 use crate::vm::compile::{involves_heap_values, vm_stack_size};
+use crate::vm::shared_sync::{release_flat_value_ids, words_from_wire};
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Primitive {
@@ -143,58 +145,65 @@ pub enum InternalEvalError {
 
 /// A `parse` whose text writes no value of its type.
 #[derive(Clone, PartialEq, Debug, Error)]
-#[error("`parse` couldn't read {text} as a value of type `{type_name}`")]
+#[error(
+  "`parse` couldn't read {text} as a value of type `{type_name}`: {reason}"
+)]
 pub struct Unparsable {
   /// The text as a string literal, shortened when it's long.
   text: String,
   type_name: String,
+  reason: String,
 }
 
-/// The VM words of what `(parse text)` gives as type `t`, or with
-/// `optional`, of what `(try-parse text)` gives as type `t`, an
-/// `(Option T)`: `None` where `parse` would fail. Both runtimes parse
-/// through it.
-pub(crate) fn parse_words(
+/// What `(parse text)` gives as type `t`, or with `optional`, what
+/// `(try-parse text)` gives as type `t`, an `(Option T)`: `None` where
+/// `parse` would fail. Both runtimes parse through it.
+pub(crate) fn parse_value(
   text: &str,
   t: &Type,
   optional: bool,
-) -> Result<Vec<u32>, EvalError> {
-  let target = if optional {
+) -> Result<Value, EvalError> {
+  if optional {
     let Type::Enum(option) = t else {
       panic!("`try-parse` gives an `Option`")
     };
-    option
-      .variants
-      .iter()
-      .map(|variant| variant.inner_type.kind.unwrap_known())
-      .find(|inner| *inner != Type::Unit)
-      .expect("an `Option` has a variant holding a value")
-  } else {
-    t.clone()
-  };
-  let parsed = lenient_scalar_word(text, &target);
-  if optional {
-    // `Some` is `Option`'s second variant.
-    let mut words = vec![0; vm_words_of(t)];
-    if let Some(word) = parsed {
-      words[0] = 1;
-      words[1] = word;
-    }
-    return Ok(words);
+    // `None` is `Option`'s first variant, `Some` its second.
+    let [none, some] = &option.variants[..] else {
+      panic!("`Option` has two variants")
+    };
+    return Ok(match read_value(text, &some.inner_type.unwrap_known()) {
+      Ok(value) => Value::Enum(some.name.clone(), Box::new(value)),
+      Err(_) => Value::Enum(none.name.clone(), Box::new(Value::Unit)),
+    });
   }
-  let Some(word) = parsed else {
+  read_value(text, t).map_err(|reason| {
     let mut shown: String = text.chars().take(60).collect();
     if shown.len() < text.len() {
       shown.push('…');
     }
-    return Err(EvalError::Userspace(UserspaceEvalError::Unparsable(
-      Box::new(Unparsable {
-        text: format!("\"{}\"", escape_string_literal(&shown)),
-        type_name: type_source(&target),
-      }),
-    )));
-  };
-  Ok(vec![word])
+    EvalError::Userspace(UserspaceEvalError::Unparsable(Box::new(Unparsable {
+      text: format!("\"{}\"", escape_string_literal(&shown)),
+      type_name: type_source(t),
+      reason,
+    })))
+  })
+}
+
+/// The VM words of `value`, of type `t`, minting cells in `heap` for the
+/// heap values it holds.
+fn vm_words_minting(
+  value: &Value,
+  t: &Type,
+  heap: &mut Vec<Option<Arc<HeapCell>>>,
+  heap_free: &mut Vec<u32>,
+) -> Vec<u32> {
+  let layout = ValueLayout::of(t);
+  if !layout.involves_heap() {
+    return value.to_vm_words(t);
+  }
+  let mut wire = vec![];
+  encode_value_wire(value, t, &mut wire);
+  words_from_wire(&layout, &wire, heap, heap_free)
 }
 
 #[derive(Clone, PartialEq, Debug, Error)]
@@ -2450,24 +2459,21 @@ fn apply_builtin_fn<IO: IOManager>(
     // todo!() texture functions, for now I guess these should just error
     "print" => {
       if let Some(arg) = args.get(0) {
-        env
-          .io
-          .println(&arg.0.format_for_print(&args[0].1, env, true)?);
+        env.io.println(&arg.0.format_for_print(&args[0].1, env)?);
       } else {
         env.io.println("()");
       }
       Ok(Value::Unit)
     }
     "string" => {
-      let s = args[0].0.format_for_print(&args[0].1, env, false)?;
+      let s = args[0].0.string_text(&args[0].1, env)?;
       Ok(Value::String(s))
     }
     "parse" | "try-parse" => {
       let Value::String(text) = &args[0].0 else {
         panic!("`{f_name}` was given a non-string")
       };
-      let words = parse_words(text, &return_type, &*f_name == "try-parse")?;
-      Ok(Value::from_vm_words(&return_type, &words))
+      Ok(parse_value(text, &return_type, &*f_name == "try-parse")?)
     }
     "concat" if matches!(args[0].0, Value::String(_)) => {
       let (Value::String(a), Value::String(b)) = (&args[0].0, &args[1].0)
@@ -3161,16 +3167,27 @@ fn apply_builtin_fn<IO: IOManager>(
 }
 
 impl Value {
-  /// Formats a value for display. `quote_strings` wraps every `String`
-  /// (including ones nested in arrays/structs/enums) in double quotes —
-  /// `print` sets it so string boundaries are visible (especially in
-  /// arrays of strings), while `(string x)`, the string-building
-  /// conversion, leaves it unset so it produces the raw text.
+  /// The text `(string x)` writes for this value, which `parse` reads
+  /// back: a `String` is its own text, and anything else is written as
+  /// `print` writes it.
+  fn string_text(
+    &self,
+    t: &Type,
+    env: &EvaluationEnvironment<impl IOManager>,
+  ) -> Result<String, EvalError> {
+    match self {
+      Value::String(s) => Ok(s.clone()),
+      _ => self.format_for_print(t, env),
+    }
+  }
+  /// Formats a value for display, in easl's literal syntax (see
+  /// `value_text`), every `String` (including ones nested in arrays,
+  /// structs, and enums) quoted, so string boundaries are visible and the
+  /// text reads back.
   fn format_for_print(
     &self,
     t: &Type,
     env: &EvaluationEnvironment<impl IOManager>,
-    quote_strings: bool,
   ) -> Result<String, EvalError> {
     Ok(match (self, t) {
       (Value::Prim(Primitive::F32(f)), _) => {
@@ -3201,7 +3218,7 @@ impl Value {
             let formatted: Vec<String> = ["x", "y", "z", "w"]
               .iter()
               .filter_map(|f| fields.get(*f))
-              .map(|v| v.format_for_print(&scalar_type, env, quote_strings))
+              .map(|v| v.format_for_print(&scalar_type, env))
               .collect::<Result<_, EvalError>>()?;
             Ok(format!(
               "(vec{}{suffix} {})",
@@ -3210,7 +3227,7 @@ impl Value {
             ))
           })
           .collect::<Result<_, EvalError>>()?;
-        format!("({}{suffix} {})", s.name, formatted_cols.join(" "))
+        format!("({} {})", written_struct_name(s), formatted_cols.join(" "))
       }
       (Value::Struct(fields), Type::Struct(s)) => {
         let formatted_fields: Vec<String> = s
@@ -3219,23 +3236,14 @@ impl Value {
           .map(|field| {
             let value = &fields[&field.name];
             let field_type = field.field_type.kind.unwrap_known();
-            value.format_for_print(&field_type, env, quote_strings)
+            value.format_for_print(&field_type, env)
           })
           .collect::<Result<_, _>>()?;
-        let name = match &*s.name {
-          "vec2" | "vec3" | "vec4" => {
-            let suffix = match s.fields[0].field_type.kind.unwrap_known() {
-              Type::F32 => "f",
-              Type::I32 => "i",
-              Type::U32 => "u",
-              Type::Bool => "b",
-              _ => "",
-            };
-            format!("{}{suffix}", s.name)
-          }
-          _ => display_name(&s.name).to_string(),
-        };
-        format!("({name} {})", formatted_fields.join(" "))
+        format!(
+          "({} {})",
+          written_struct_name(s),
+          formatted_fields.join(" ")
+        )
       }
       (Value::Enum(variant, inner), Type::Enum(e)) => {
         let enum_variant = e.variants.iter().find(|v| &*v.name == &**variant);
@@ -3253,50 +3261,36 @@ impl Value {
               .fields
               .iter()
               .map(|field| {
-                fields[&field.name].format_for_print(
-                  &field.field_type.kind.unwrap_known(),
-                  env,
-                  quote_strings,
-                )
+                fields[&field.name]
+                  .format_for_print(&field.field_type.kind.unwrap_known(), env)
               })
               .collect::<Result<Vec<_>, _>>()?;
             format!("({variant} {})", values.join(" "))
           }
-          (t, _) => format!(
-            "({} {})",
-            variant,
-            inner.format_for_print(t, env, quote_strings)?
-          ),
+          (t, _) => {
+            format!("({} {})", variant, inner.format_for_print(t, env)?)
+          }
         }
       }
       (Value::Array(items), Type::Array(_, inner_type)) => {
         let inner = inner_type.kind.unwrap_known();
         let formatted: Vec<String> = items
           .iter()
-          .map(|item| item.format_for_print(&inner, env, quote_strings))
+          .map(|item| item.format_for_print(&inner, env))
           .collect::<Result<_, _>>()?;
         format!("[{}]", formatted.join(" "))
       }
       (Value::ZeroedArray { length }, Type::Array(_, inner_type)) => {
         let inner = inner_type.kind.unwrap_known();
         let zero_val = Value::zeroed(inner.clone(), env)?;
-        let items: Vec<String> = std::iter::repeat(zero_val.format_for_print(
-          &inner,
-          env,
-          quote_strings,
-        ))
-        .take(*length)
-        .collect::<Result<_, _>>()?;
+        let items: Vec<String> =
+          std::iter::repeat(zero_val.format_for_print(&inner, env))
+            .take(*length)
+            .collect::<Result<_, _>>()?;
         format!("[{}]", items.join(" "))
       }
       (Value::Unit, _) => "()".to_string(),
-      (Value::String(s), _) => {
-        if quote_strings {
-          format!("\"{s}\"")
-        } else {
-          s.clone()
-        }
-      }
+      (Value::String(s), _) => written_string(s),
       _ => format!("{:?}", self),
     })
   }
@@ -10076,7 +10070,7 @@ fn vm_host_call<IO: IOManager>(
         &stack[*slot as usize..*slot as usize + n],
         heap,
       );
-      let formatted = value.format_for_print(t, env, true)?;
+      let formatted = value.format_for_print(t, env)?;
       env.io.println(&formatted);
     }
     HostOp::ResolvePath {
@@ -10106,10 +10100,18 @@ fn vm_host_call<IO: IOManager>(
     } => {
       let text =
         words_to_string(heap_string_words(heap, stack[*text_slot as usize]));
-      let words =
-        parse_words(&text, &code.host_types[*ty as usize], *optional)?;
-      stack[*dest as usize..*dest as usize + words.len()]
-        .copy_from_slice(&words);
+      let t = &code.host_types[*ty as usize];
+      let value = parse_value(&text, t, *optional)?;
+      // The slots give up the heap values they held last time.
+      let range = *dest as usize..*dest as usize + vm_stack_size(t) as usize;
+      release_flat_value_ids(
+        &ValueLayout::of(t),
+        &stack[range.clone()],
+        heap,
+        heap_free,
+      );
+      let words = vm_words_minting(&value, t, heap, heap_free);
+      stack[range].copy_from_slice(&words);
     }
     HostOp::Stringify { slot, ty, dest } => {
       let t = &code.host_types[*ty as usize];
@@ -10119,7 +10121,7 @@ fn vm_host_call<IO: IOManager>(
         &stack[*slot as usize..*slot as usize + n],
         heap,
       );
-      let formatted = value.format_for_print(t, env, false)?;
+      let formatted = value.string_text(t, env)?;
       let cell = Arc::new(HeapCell {
         memory: DynMemory::Words(string_to_words(&formatted)),
         stride: 1,
@@ -10135,19 +10137,19 @@ fn vm_host_call<IO: IOManager>(
         }
         _ => env.lookup(&b.name)?.clone(),
       };
-      let formatted = value.format_for_print(&b.ty, env, true)?;
+      let formatted = value.format_for_print(&b.ty, env)?;
       env.io.println(&formatted);
     }
     HostOp::PrintString { string } => {
       let text = &code.host_strings[*string as usize];
-      env.io.println(&format!("\"{text}\""));
+      env.io.println(&written_string(text));
     }
     HostOp::PrintZeroed { len_slot, ty } => {
       let t = &code.host_types[*ty as usize];
       let value = Value::ZeroedArray {
         length: stack[*len_slot as usize] as usize,
       };
-      let formatted = value.format_for_print(t, env, true)?;
+      let formatted = value.format_for_print(t, env)?;
       env.io.println(&formatted);
     }
     HostOp::CheckGpuToCpu { binding } => {

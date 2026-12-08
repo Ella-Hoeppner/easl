@@ -633,7 +633,25 @@ fn release_embedded_region_ids(
   }
 }
 
-fn release_flat_value_ids(
+/// The VM words of `wire`, a value of `layout` in the wire encoding,
+/// minting cells in `heap` for the heap values it holds (as adopting a
+/// shared value does).
+pub(crate) fn words_from_wire(
+  layout: &ValueLayout,
+  wire: &[u32],
+  heap: &mut Vec<Option<Arc<HeapCell>>>,
+  heap_free: &mut Vec<u32>,
+) -> Vec<u32> {
+  let mut reader = WireReader {
+    words: wire,
+    pos: 0,
+  };
+  let mut words = Vec::with_capacity(layout.words() as usize);
+  deserialize_flat_value(layout, &mut reader, &mut words, heap, heap_free);
+  words
+}
+
+pub(crate) fn release_flat_value_ids(
   layout: &ValueLayout,
   words: &[u32],
   heap: &mut Vec<Option<Arc<HeapCell>>>,

@@ -1,6 +1,6 @@
 3u
 4u
-"say "hi" \ done"
+"say \"hi\" \\ done"
 "two
 lines"
 "a long sentence that continues on the next line"

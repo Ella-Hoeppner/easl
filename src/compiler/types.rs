@@ -1981,6 +1981,7 @@ impl Type {
         TypeConstraintKind::Integer => *self == Type::I32 || *self == Type::U32,
         TypeConstraintKind::Function => matches!(self, Type::Function(_)),
         TypeConstraintKind::Enum => matches!(self, Type::Enum(_)),
+        TypeConstraintKind::Serializable => self.is_serializable(),
       }
     }
   }
@@ -3066,6 +3067,39 @@ impl Type {
       false
     }
   }
+  /// Whether values of this type have a written form, which `string`
+  /// writes and `parse` reads: everything but functions, closures, and the
+  /// GPU and video handles. A part inference hasn't settled yet might be
+  /// (the check after inference sees it settled).
+  pub(crate) fn is_serializable(&self) -> bool {
+    let part = |state: &TypeState| {
+      state.with_dereferenced(|state| match state {
+        TypeState::Known(t) => t.is_serializable(),
+        _ => true,
+      })
+    };
+    match self {
+      Type::Unit
+      | Type::F32
+      | Type::I32
+      | Type::U32
+      | Type::Bool
+      | Type::String => true,
+      Type::Struct(_) if self.matrix_dimensions().is_some() => true,
+      Type::Struct(s) => {
+        !s.abstract_ancestor.opaque
+          && s.fields.iter().all(|field| part(&field.field_type))
+      }
+      Type::Enum(e) => {
+        e.variants.iter().all(|variant| part(&variant.inner_type))
+      }
+      Type::Array(Some(_), element) => part(element),
+      Type::Array(None, _)
+      | Type::Function(_)
+      | Type::BoxedFunction(_)
+      | Type::Skolem(_, _) => false,
+    }
+  }
   pub(crate) fn matrix_dimensions(&self) -> Option<(usize, usize)> {
     if let Type::Struct(s) = self {
       crate::compiler::functions::extract_mat_size(&s.name)
@@ -3944,6 +3978,9 @@ pub(crate) enum TypeConstraintKind {
   Function,
   /// Any enum (for the builtin enum `==`/`!=`; not writable in source).
   Enum,
+  /// Types whose values have a written form `parse` reads
+  /// (`Type::is_serializable`).
+  Serializable,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -3960,6 +3997,7 @@ impl TypeConstraint {
       TypeConstraintKind::Integer => "Integer",
       TypeConstraintKind::Function => "Function",
       TypeConstraintKind::Enum => "Enum",
+      TypeConstraintKind::Serializable => "Serializable",
     }
     .to_string()
   }
@@ -3993,6 +4031,12 @@ impl TypeConstraint {
       args: vec![],
     }
   }
+  pub(crate) fn serializable() -> Self {
+    Self {
+      kind: TypeConstraintKind::Serializable,
+      args: vec![],
+    }
+  }
 }
 
 pub(crate) fn parse_type_constraint(
@@ -4005,6 +4049,7 @@ pub(crate) fn parse_type_constraint(
       "Scalar" => Ok(TypeConstraint::scalar()),
       "ScalarOrBool" => Ok(TypeConstraint::scalar_or_bool()),
       "Integer" => Ok(TypeConstraint::integer()),
+      "Serializable" => Ok(TypeConstraint::serializable()),
       _ => err(TypeConstraintsNotYetSupported, position.into()),
     },
     EaslTree::Inner(

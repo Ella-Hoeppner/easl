@@ -2571,7 +2571,7 @@ fn string_functions() -> Vec<AbstractFunctionSignature> {
       name: "parse".into(),
       generic_args: vec![(
         "T".into(),
-        GenericArgument::Type(vec![TypeConstraint::scalar_or_bool()]),
+        GenericArgument::Type(vec![TypeConstraint::serializable()]),
         SourceTrace::empty(),
       )],
       arg_types: vec![string.clone().owned()],
@@ -2582,7 +2582,7 @@ fn string_functions() -> Vec<AbstractFunctionSignature> {
       name: "try-parse".into(),
       generic_args: vec![(
         "T".into(),
-        GenericArgument::Type(vec![TypeConstraint::scalar_or_bool()]),
+        GenericArgument::Type(vec![TypeConstraint::serializable()]),
         SourceTrace::empty(),
       )],
       arg_types: vec![string.clone().owned()],

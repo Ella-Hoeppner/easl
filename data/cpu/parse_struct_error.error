@@ -1,0 +1,5 @@
+`parse` couldn't read "(Settings 0.5)" as a value of type `Settings`: `Settings` has 2 fields, but the text gives 1
+data/cpu/parse_struct_error.easl
+8 | (defn main []
+9 |   (let [settings: Settings (parse "(Settings 0.5)")]
+                               ^^^^^^^^^^^^^^^^^^^^^^^^

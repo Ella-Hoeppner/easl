@@ -1452,7 +1452,14 @@ error_test!(
       return_type: Box::new(TypeStateDescription::Known(TypeDescription::F32)),
     },
     TypeConstraintDescription {
-      name: "ScalarOrBool".into(),
+      name: "Serializable".into(),
+      args: vec![]
+    }
+  ),
+  CompileErrorKind::UnsatisfiedTypeConstraint(
+    TypeDescription::Skolem("T".into()),
+    TypeConstraintDescription {
+      name: "Serializable".into(),
       args: vec![]
     }
   )

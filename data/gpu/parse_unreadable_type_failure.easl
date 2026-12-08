@@ -1,6 +1,13 @@
 ; `parse` reads only types whose values have a written form: never a
-; function or closure.
+; function or closure. A generic function reading its generic type must
+; say the type is `Serializable`.
+(defn (load T)
+      [text: String]: T
+      (parse text))
+
 @cpu
 (defn main []
-  (let [f: (Fn [] f32) (parse "(fn [] 1.)")]
-    (print (f))))
+  (let [f: (Fn [] f32) (parse "(fn [] 1.)")
+        value: f32 (load "1.")]
+    (print (f))
+    (print value)))

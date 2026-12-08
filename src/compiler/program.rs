@@ -360,7 +360,11 @@ impl NameContext {
           .into_iter()
           .fold(
             monomorphization_id.0.to_string(),
-            |full_name, generic_arg_name| full_name + "_" + &generic_arg_name,
+            // An array argument's name holds `, ` (`array<f32, 3>`),
+            // which no identifier can.
+            |full_name, generic_arg_name| {
+              full_name + "_" + &generic_arg_name.replace([',', ' '], "_")
+            },
           )
           .into();
         let final_name = self.gensym(&full_name);

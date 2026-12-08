@@ -1,0 +1,10 @@
+; A `parse` error says why the text writes no value of the type: here, a
+; settings file saved before `Settings` gained a field.
+(struct Settings
+  volume: f32
+  muted: bool)
+
+@cpu
+(defn main []
+  (let [settings: Settings (parse "(Settings 0.5)")]
+    (print settings)))
