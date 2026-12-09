@@ -1,5 +1,0 @@
-@cpu
-(defn main []
-  (spawn-window (fn []
-                  (print 0u)
-                  (close-window))))
