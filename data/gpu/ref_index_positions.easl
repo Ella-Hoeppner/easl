@@ -15,7 +15,8 @@
   (= (items item-count) value)
   (+= item-count 1u))
 
-(defn index-owned-array [@ref index: u32 values: [4: f32]]: f32
+(defn index-owned-array [@ref index: u32
+                         values: [4: f32]]: f32
   (values index))
 
 (defn index-local-array [@ref index: u32]: f32
@@ -25,13 +26,17 @@
 (defn index-storage-array [@ref index: u32]: f32
   (storage-values index))
 
-(defn write-storage-array [@ref index: u32 value: f32]
+(defn write-storage-array [@ref index: u32
+                           value: f32]
   (= (storage-values index) value))
 
-(defn index-vector [@ref index: u32 vector: vec4f]: f32
+(defn index-vector [@ref index: u32
+                    vector: vec4f]: f32
   (vector index))
 
-(defn index-matrix [@ref column: u32 @ref row: u32 matrix: mat4x4f]: f32
+(defn index-matrix [@ref column: u32
+                    @ref row: u32
+                    matrix: mat4x4f]: f32
   ((matrix column) row))
 
 (defn index-nested [@ref outer: u32
@@ -44,23 +49,34 @@
                            values: [4: f32]]: f32
   (values (lookup index)))
 
-(defn index-with-field-and-swizzle [@ref cursor: Cursor values: [4: f32]]: f32
-  (+ (values cursor.position) (values cursor.offsets.y)))
+(defn index-with-field-and-swizzle [@ref cursor: Cursor
+                                    values: [4: f32]]: f32
+  (+ (values cursor.position)
+     (values cursor.offsets.y)))
 
-(defn index-in-arithmetic [@ref index: u32 values: [4: f32]]: f32
+(defn index-in-arithmetic [@ref index: u32
+                           values: [4: f32]]: f32
   (values (- index 1u)))
 
-(defn sum-from [@ref start: u32 values: [4: f32]]: f32
+(defn sum-from [@ref start: u32
+                values: [4: f32]]: f32
   (let [@var total 0.]
-    (for [slot: u32 start (< slot 4u) (+= slot 1u)]
+    (for [slot: u32
+          start
+          (< slot 4u)
+          (+= slot 1u)]
       (+= total (values slot)))
     total))
 
 (defn count-while-flag [@ref keep-going: bool]: u32
   (let [@var count 0u]
-    (for [slot: u32 0u keep-going (+= slot 1u)]
+    (for [slot: u32
+          0u
+          keep-going
+          (+= slot 1u)]
       (+= count 1u)
-      (when (> slot 2u) (break)))
+      (when (> slot 2u)
+        (break)))
     count))
 
 (defn count-from-with-statement-update [@ref start: u32]: u32
@@ -80,7 +96,9 @@
       (break))
     count))
 
-(defn store-at [@ref index: u32 @var @ref values: [4: f32] value: f32]
+(defn store-at [@ref index: u32
+                @var @ref values: [4: f32]
+                value: f32]
   (= (values index) value)
   (+= (values index) value))
 
@@ -104,7 +122,12 @@
           (index-local-array index)
           (index-storage-array index)
           (index-vector index (vec4f 1. 2. 3. 4.))
-          (index-matrix index row (mat4x4f (vec4f 1.) (vec4f 2.) (vec4f 3.) (vec4f 4.)))
+          (index-matrix index
+                        row
+                        (mat4x4f (vec4f 1.)
+                                 (vec4f 2.)
+                                 (vec4f 3.)
+                                 (vec4f 4.)))
           (index-nested index index grid)
           (index-through-index index lookup values)
           (index-with-field-and-swizzle cursor values)

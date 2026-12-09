@@ -20,12 +20,15 @@
   (let [@var voices ~[]: [(Fn [] f32)]]
     (fn []
       (when (< (array-length voices) 1u)
-        (= voices (push voices (gen 0.25))))
+        (= voices
+           (push voices (gen 0.25))))
       ((voices 0u)))))
 
 @cpu
 (defn main []
-  (let [b (bank (fn [freq] (let [o (create-osc freq)] (apply o double))))]
+  (let [b (bank (fn [freq]
+                  (let [o (create-osc freq)]
+                    (apply o double))))]
     (print (b))
     (print (b))
     (print (b))))

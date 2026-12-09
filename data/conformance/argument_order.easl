@@ -7,7 +7,8 @@
 (var order-log: f32)
 
 (defn note [d: f32]: f32
-  (= order-log (+ (* order-log 10.) d))
+  (= order-log
+     (+ (* order-log 10.) d))
   d)
 
 (defn pick [a: f32

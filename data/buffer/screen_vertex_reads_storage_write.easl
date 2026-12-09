@@ -11,7 +11,8 @@
 
 @compute
 (defn brighten []
-  (= (params 1u) (* 0.5 (coverage))))
+  (= (params 1u)
+     (* 0.5 (coverage))))
 
 @vertex
 (defn fullscreen [@{builtin vertex-index} i: u32]: vec4f
@@ -26,19 +27,19 @@
   (vec4f (params 1u) 0. 0. 1.))
 
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (match frame
-        0u (do (= params [1. 1.])
-               (dispatch-render-shaders fullscreen shade 3u))
-        1u (do (dispatch-compute-shader brighten (vec3u 1u))
-               (dispatch-render-shaders fullscreen shade 3u)
-               (print (params 1u)))
-        2u (do (= (params 0u) 0.)
-               (dispatch-render-shaders fullscreen shade 3u))
-        _ (close-window))
-      (= frame (+ frame 1u)))))
+  (spawn-window (fn []
+                  (match frame
+                    0u (do (= params [1. 1.])
+                           (dispatch-render-shaders fullscreen shade 3u))
+                    1u (do (dispatch-compute-shader brighten (vec3u 1u))
+                           (dispatch-render-shaders fullscreen shade 3u)
+                           (print (params 1u)))
+                    2u (do (= (params 0u) 0.)
+                           (dispatch-render-shaders fullscreen shade 3u))
+                    _ (close-window))
+                  (= frame (+ frame 1u)))))

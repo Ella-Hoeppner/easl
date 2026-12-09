@@ -4,13 +4,21 @@
 (var recent: [f32])
 
 (defn voice []: f32
-  (= recent (push recent (+ 1. (* 8. (audio-time)))))
+  (= recent
+     (push recent
+           (+ 1. (* 8. (audio-time)))))
   (let [count (array-length recent)]
-    (= recent (subarray recent (if (> count 2u) (- count 2u) 0u) count))
-    (/ (+ (recent 0u) (recent (- (array-length recent) 1u))) 16.)))
+    (= recent
+       (subarray recent
+                 (if (> count 2u)
+                   (- count 2u)
+                   0u)
+                 count))
+    (/ (+ (recent 0u)
+          (recent (- (array-length recent) 1u)))
+       16.)))
 
 @cpu
 (defn main []
   (start-audio voice)
-  (spawn-window (fn []
-                  (print recent))))
+  (spawn-window (fn [] (print recent))))

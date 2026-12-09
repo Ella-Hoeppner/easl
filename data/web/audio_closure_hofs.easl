@@ -60,8 +60,7 @@
                                 (create-osc 440.)
                                 (repeating-pulse-envelope 0.025 1.))
                               0.5)))
-  (spawn-window
-    (fn []
-      (when (> rendered 1000u)
-        (print "audio graph ran")
-        (close-window)))))
+  (spawn-window (fn []
+                  (when (> rendered 1000u)
+                    (print "audio graph ran")
+                    (close-window)))))

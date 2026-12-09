@@ -1,7 +1,9 @@
 ; Function values flowing through a bare type generic (`U` instantiated at a
 ; function type), which the generic body stores, moves, or returns as opaque
 ; data.
-(defn (map T U C: u32)
+(defn (map T
+           U
+           C: u32)
       [arr: [C: T]
        f: (Fn [T] U)]: [C: U]
       (let [@var new-arr (zeroed-array)]
@@ -9,25 +11,35 @@
           (= (new-arr i) (f (arr i))))
         new-arr))
 
-(defn (pair U) [a: U b: U]: [2: U] [a b])
+(defn (pair U)
+      [a: U b: U]: [2: U]
+      [a b])
 
 (struct (Holder U)
   value: U)
 
-(defn (hold U) [x: U]: (Holder U) (Holder x))
+(defn (hold U)
+      [x: U]: (Holder U)
+      (Holder x))
 
-(defn (first U) [xs: [2: U]]: U (xs 0u))
+(defn (first U)
+      [xs: [2: U]]: U
+      (xs 0u))
 
-(defn scale [k: f32]: (Fn [f32] f32) (fn [x] (* x k)))
+(defn scale [k: f32]: (Fn [f32] f32)
+  (fn [x] (* x k)))
 
-(defn double [x: f32]: f32 (* x 2.))
+(defn double [x: f32]: f32
+  (* x 2.))
 
-(defn triple [x: f32]: f32 (* x 3.))
+(defn triple [x: f32]: f32
+  (* x 3.))
 
 @cpu
 (defn main []: ()
   ; closures returned by a lambda passed to a generic higher-order function
-  (let [fs (map [1. 2.] (fn [k] (fn [x] (* x k))))]
+  (let [fs (map [1. 2.]
+                (fn [k] (fn [x] (* x k))))]
     (print ((fs 1u) 3.)))
   ; a named factory passed to a generic higher-order function
   (let [fs (map [2. 5.] scale)]

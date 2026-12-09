@@ -24,12 +24,16 @@
 (var any-hidden: bool)
 
 @local
-(var verbose: bool false)
+(var verbose: bool
+     false)
 
 @compute
-(defn hide-points [@{builtin global-invocation-id} id: vec3u]
-  (= (.visible (points id.x)) (not (.visible (points id.x))))
-  (when (and (not (.visible (points id.x))) (not verbose))
+(defn hide-points [@{builtin global-invocation-id}
+                   id: vec3u]
+  (= (.visible (points id.x))
+     (not (.visible (points id.x))))
+  (when (and (not (.visible (points id.x)))
+             (not verbose))
     (= any-hidden true)))
 
 @vertex
@@ -41,18 +45,24 @@
 
 @vertex
 (defn host-vert [p: Point]: vec4f
-  (vec4f p.pos 0. (if p.visible 1. 0.)))
+  (vec4f p.pos
+         0.
+         (if p.visible
+           1.
+           0.)))
 
 @fragment
 (defn frag [@{builtin front-facing} facing: bool]: vec4f
-  (if (and facing (.outline style) (any (.corners style)))
+  (if (and facing
+           (.outline style)
+           (any (.corners style)))
     (vec4f 1.)
     (vec4f 0.)))
 
 @cpu
 (defn main []
-  (= points ~[(Point (vec2f 0.) true)])
-  (spawn-window
-    (fn []
-      (dispatch-compute-shader hide-points (vec3u 1u))
-      (dispatch-render-shaders vert frag 1u))))
+  (= points
+     ~[(Point (vec2f 0.) true)])
+  (spawn-window (fn []
+                  (dispatch-compute-shader hide-points (vec3u 1u))
+                  (dispatch-render-shaders vert frag 1u))))

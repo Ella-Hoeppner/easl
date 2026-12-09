@@ -4,7 +4,8 @@
 ; an error. The array is an ordinary value: changing it leaves the string
 ; alone.
 (defn roundtrips? [s: String]: bool
-  (== (codepoints->string (string->codepoints s)) s))
+  (== (codepoints->string (string->codepoints s))
+      s))
 
 @cpu
 (defn main []
@@ -20,7 +21,11 @@
     ; then the largest u32
     (print (string->codepoints
              (codepoints->string
-               ~[1114111u 55357u 1114112u 4294967295u 65u])))
+               ~[1114111u
+                 55357u
+                 1114112u
+                 4294967295u
+                 65u])))
     (print (codepoints->string (reverse (string->codepoints "abc"))))
     (print (codepoints->string (push (string->codepoints "ab") 99u)))
     (let [text "abc"

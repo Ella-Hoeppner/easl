@@ -8,5 +8,6 @@
 @cpu
 (defn main []
   (start-audio f)
-  (start-audio (fn [x: f32] (* x 0.5)))
+  (start-audio (fn [x: f32]
+                 (* x 0.5)))
   (spawn-window (fn [] ())))

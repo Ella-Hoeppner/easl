@@ -14,22 +14,30 @@
   shape: Shape
   weight: f32)
 
-(def half: f32 0.5)
+(def half: f32
+     0.5)
 
-(def corner: vec3f (vec3f 1. -2. 3.))
+(def corner: vec3f
+     (vec3f 1. -2. 3.))
 
-(def nothing: (Option f32) None)
+(def nothing: (Option f32)
+     None)
 
-(def something: (Option f32) (Some (* half 3.)))
+(def something: (Option f32)
+     (Some (* half 3.)))
 
 (def items: [3: Item]
-  [(Item (Shape/Circle (+ half 1.) corner.zx) 2.)
-   (Item (Shape/Tagged true (- 4i)) 1.)
-   (Item (Shape/Inner (Some (u32 7.5))) 0.25)])
+     [(Item (Shape/Circle (+ half 1.) corner.zx)
+            2.)
+      (Item (Shape/Tagged true (- 4i)) 1.)
+      (Item (Shape/Inner (Some (u32 7.5)))
+            0.25)])
 
-(def first-shape: Shape (.shape (items 0u)))
+(def first-shape: Shape
+     (.shape (items 0u)))
 
-(def no-shape: Shape Shape/Dot)
+(def no-shape: Shape
+     Shape/Dot)
 
 (var out: [8: f32])
 
@@ -42,7 +50,9 @@
   (match s
     Shape/Dot -1.
     (Shape/Circle r center) (+ r center.x center.y)
-    (Shape/Tagged on n) (if on (f32 n) 100.)
+    (Shape/Tagged on n) (if on
+                          (f32 n)
+                          100.)
     (Shape/Inner inner) (match inner
                           (Some n) (f32 n)
                           None 1000.)))
@@ -53,8 +63,11 @@
   (= (out 0u) (or-nine nothing))
   (= (out 1u) (or-nine something))
   (for [i 0u (< i 3u) (+= i 1u)]
-    (= (out (+ i 2u)) (* (measure (.shape (items i))) (.weight (items i)))))
-  (= (out 5u) (measure first-shape))
+    (= (out (+ i 2u))
+       (* (measure (.shape (items i)))
+          (.weight (items i)))))
+  (= (out 5u)
+     (measure first-shape))
   (= (out 6u) (measure no-shape))
   (= (out 7u) half))
 
@@ -66,6 +79,7 @@
   (dispatch-compute-shader read (vec3u 1u))
   (print out)
   (for [i 0u (< i 3u) (+= i 1u)]
-    (print (* (measure (.shape (items i))) (.weight (items i)))))
+    (print (* (measure (.shape (items i)))
+              (.weight (items i)))))
   (print (measure first-shape))
   (print (measure no-shape)))

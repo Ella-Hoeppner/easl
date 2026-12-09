@@ -2,15 +2,11 @@
 ; match arm keep their state.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 (defn make-doubler [start: f32]: (Fn [] f32)
   (let [@var v start]
-    (fn []
-      (*= v 2.)
-      v)))
+    (fn [] (*= v 2.) v)))
 
 @unpack
 (enum Voice
@@ -21,6 +17,7 @@
   (match v
     (Playing f) (f)
     Silent 0.))
+
 (defn step-scaled [@var @ref v: Voice]: f32
   (match v
     (Playing f) (return (* 10. (f)))

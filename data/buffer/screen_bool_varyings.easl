@@ -17,18 +17,30 @@
 (var switches: Switches)
 
 (defn level [on: bool]: f32
-  (if on 1. 0.))
+  (if on
+    1.
+    0.))
 
 @vertex
 (defn vert [@{builtin vertex-index} i: u32]: Varyings
-  (Varyings
-    (vec4f ([(vec2f -1. -1.) (vec2f 3. -1.) (vec2f -1. 3.)] i) 0. 1.)
-    (.show switches)
-    (vec3b (.invert switches) (not (.invert switches)) true)))
+  (Varyings (vec4f ([(vec2f -1. -1.)
+                     (vec2f 3. -1.)
+                     (vec2f -1. 3.)]
+                    i)
+                   0.
+                   1.)
+            (.show switches)
+            (vec3b (.invert switches)
+                   (not (.invert switches))
+                   true)))
 
-(defn color [lit: bool channels: vec3b]: vec4f
+(defn color [lit: bool
+             channels: vec3b]: vec4f
   (if lit
-    (vec4f (level channels.x) (level channels.y) (level channels.z) 1.)
+    (vec4f (level channels.x)
+           (level channels.y)
+           (level channels.z)
+           1.)
     (vec4f 0. 0. 0. 1.)))
 
 @fragment
@@ -41,17 +53,19 @@
   (color lit channels))
 
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (= switches (Switches (== (% frame 2u) 1u) (!= frame 2u)))
-      (match frame
-        0u (dispatch-render-shaders vert frag 3u)
-        1u (dispatch-render-shaders vert frag 3u)
-        2u (dispatch-render-shaders vert located-frag 3u)
-        3u (dispatch-render-shaders vert located-frag 3u)
-        _ (close-window))
-      (= frame (+ frame 1u)))))
+  (spawn-window (fn []
+                  (= switches
+                     (Switches (== (% frame 2u) 1u)
+                               (!= frame 2u)))
+                  (match frame
+                    0u (dispatch-render-shaders vert frag 3u)
+                    1u (dispatch-render-shaders vert frag 3u)
+                    2u (dispatch-render-shaders vert located-frag 3u)
+                    3u (dispatch-render-shaders vert located-frag 3u)
+                    _ (close-window))
+                  (= frame (+ frame 1u)))))

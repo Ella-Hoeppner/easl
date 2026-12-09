@@ -1,7 +1,12 @@
 ; Runtime index forces real dispatch.
-(defn double [x: f32]: f32 (* x 2.))
-(defn increment [x: f32]: f32 (+ x 1.))
-(defn negate [x: f32]: f32 (- 0. x))
+(defn double [x: f32]: f32
+  (* x 2.))
+
+(defn increment [x: f32]: f32
+  (+ x 1.))
+
+(defn negate [x: f32]: f32
+  (- 0. x))
 
 (defn apply-nth [x: f32
                  i: u32

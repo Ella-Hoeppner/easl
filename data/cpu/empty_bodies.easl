@@ -42,7 +42,10 @@
     (for [i 3u]
       (when (> i 1u)))
     (let [@var chosen nothing]
-      (= chosen (if (> count 0u) (fn []) noop))
+      (= chosen
+         (if (> count 0u)
+           (fn [])
+           noop))
       (chosen))
     (print count)
     (print (shade 2.))

@@ -5,13 +5,16 @@
 (struct Foo
   v: f32)
 
-(defn + [a: Foo b: Foo]: Foo
+(defn + [a: Foo
+         b: Foo]: Foo
   (Foo (+ a.v b.v)))
 
 (struct Bar
   v: f32)
 
-(defn + [a: Bar b: Bar c: Bar]: Bar
+(defn + [a: Bar
+         b: Bar
+         c: Bar]: Bar
   (Bar (* a.v b.v c.v)))
 
 @cpu

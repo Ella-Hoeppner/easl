@@ -4,7 +4,8 @@
 ; closure must emit as its own directly-dispatched function with a matching
 ; scope-struct return type (the sibling closures previously collapsed onto one
 ; identity, producing invalid WGSL).
-(defn cgl [pos: vec3f x: f32]: vec3f
+(defn cgl [pos: vec3f
+           x: f32]: vec3f
   (* pos x))
 
 @fragment

@@ -3,7 +3,8 @@
 ; window state or other input (the sample rates included), and sending
 ; MIDI. A `@local var`'s initializer counts too.
 @local
-(var counter: u32 0u)
+(var counter: u32
+     0u)
 
 (defn next-id []: u32
   (+= counter 1u)
@@ -13,32 +14,54 @@
   (print x)
   x)
 
-(def printed: u32 (shout 1u))
-(def counted: u32 (next-id))
-(def loaded: String (load-text "settings.txt"))
-(def found: bool (file-exists? "settings.txt"))
+(def printed: u32
+     (shout 1u))
+
+(def counted: u32
+     (next-id))
+
+(def loaded: String
+     (load-text "settings.txt"))
+
+(def found: bool
+     (file-exists? "settings.txt"))
+
 (def saved: u32
-  (do (save-text "hi" "out.txt")
-      1u))
-(def started: f32 (window-time))
+     (do (save-text "hi" "out.txt") 1u))
+
+(def started: f32
+     (window-time))
+
 (def sent: u32
-  (do (send-midi-note-on 60u 1.)
-      1u))
+     (do (send-midi-note-on 60u 1.) 1u))
 
 (defn controller []: f32
   (midi-cc 1u))
 
-(def knob: f32 (controller))
-(def clock: f32 (audio-time))
-(def level: f32 (audio-input 0u))
-(def input-channels: u32 (audio-input-channel-count))
-(def rate: f32 (sample-rate))
+(def knob: f32
+     (controller))
+
+(def clock: f32
+     (audio-time))
+
+(def level: f32
+     (audio-input 0u))
+
+(def input-channels: u32
+     (audio-input-channel-count))
+
+(def rate: f32
+     (sample-rate))
 
 (defn half-rate []: f32
   (* 0.5 (sample-rate)))
 
-(def delay: f32 (half-rate))
-(def device-rate: f32 (output-sample-rate))
+(def delay: f32
+     (half-rate))
+
+(def device-rate: f32
+     (output-sample-rate))
 
 @local
-(var both: u32 (+ (shout 2u) (next-id)))
+(var both: u32
+     (+ (shout 2u) (next-id)))

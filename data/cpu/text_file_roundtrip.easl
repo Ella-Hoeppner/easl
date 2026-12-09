@@ -5,7 +5,8 @@
   (concat "../../out/text_files/" name))
 
 (defn roundtrip [text: String]
-  (save-text text (path-of "roundtrip.txt"))
+  (save-text text
+             (path-of "roundtrip.txt"))
   (let [loaded (load-text (path-of "roundtrip.txt"))]
     (print (== loaded text))
     (print (length loaded))))
@@ -17,8 +18,13 @@
   (roundtrip "tabs\tand \"quotes\" and \\ slashes")
   (roundtrip "héllo wörld ✨")
   (roundtrip "")
-  (save-text "first, longer contents" (path-of "replaced.txt"))
-  (save-text "second" (path-of "replaced.txt"))
+  (save-text "first, longer contents"
+             (path-of "replaced.txt"))
+  (save-text "second"
+             (path-of "replaced.txt"))
   (print (load-text (path-of "replaced.txt")))
-  (save-text (concat "score: " (string 12u)) (path-of "save.txt"))
-  (print (substr (load-text (path-of "save.txt")) 7u 10u)))
+  (save-text (concat "score: " (string 12u))
+             (path-of "save.txt"))
+  (print (substr (load-text (path-of "save.txt"))
+                 7u
+                 10u)))

@@ -1,14 +1,16 @@
-; Screen draws run in program order with the frame's other GPU work: each
-; draw sees the CPU writes made before it and the compute dispatched before
-; it, and nothing that comes after it in the frame.
+;* Screen draws run in program order with the frame's other GPU work: each
+   draw sees the CPU writes made before it and the compute dispatched before
+   it, and nothing that comes after it in the frame. *;
 
 (var level: f32)
+
 (var seen: f32)
 
 ; The frame that closes the window isn't shown, so the draws happen a frame
 ; earlier.
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @compute
 (defn raise []
@@ -39,17 +41,18 @@
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (if (== frame 0u)
-        (do (= level 0.2)
-            (dispatch-render-shaders fullscreen level-red 3u)
-            (= level 0.4)
-            (set-blend BlendFactor/One BlendFactor/One BlendOperation/Add)
-            (dispatch-render-shaders fullscreen level-blue 3u)
-            (dispatch-compute-shader observe (vec3u 1u))
-            (dispatch-compute-shader raise (vec3u 1u))
-            (dispatch-render-shaders fullscreen level-green 3u)
-            (print seen))
-        (close-window))
-      (= frame (+ frame 1u)))))
+  (spawn-window (fn []
+                  (if (== frame 0u)
+                    (do (= level 0.2)
+                        (dispatch-render-shaders fullscreen level-red 3u)
+                        (= level 0.4)
+                        (set-blend BlendFactor/One
+                                   BlendFactor/One
+                                   BlendOperation/Add)
+                        (dispatch-render-shaders fullscreen level-blue 3u)
+                        (dispatch-compute-shader observe (vec3u 1u))
+                        (dispatch-compute-shader raise (vec3u 1u))
+                        (dispatch-render-shaders fullscreen level-green 3u)
+                        (print seen))
+                    (close-window))
+                  (= frame (+ frame 1u)))))

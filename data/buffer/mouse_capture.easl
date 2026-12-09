@@ -30,8 +30,10 @@
      (if (mouse-right-just-down?)
        1.
        0.))
-  (= (out 7u) (.x (mouse-scroll-delta)))
-  (= (out 8u) (.y (mouse-scroll-delta))))
+  (= (out 7u)
+     (.x (mouse-scroll-delta)))
+  (= (out 8u)
+     (.y (mouse-scroll-delta))))
 
 @cpu
 (defn main []

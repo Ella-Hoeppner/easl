@@ -1,7 +1,9 @@
 ; `audio_closure_bank` with the oscillators built by a generic `map` (its
 ; result type instantiated at a closure type): every oscillator still
 ; advances in place on every sample.
-(defn (map T U C: u32)
+(defn (map T
+           U
+           C: u32)
       [arr: [C: T]
        f: (Fn [T] U)]: [C: U]
       (let [@var new-arr (zeroed-array)]

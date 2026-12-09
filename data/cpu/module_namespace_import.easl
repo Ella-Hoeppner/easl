@@ -10,7 +10,9 @@
 @cpu
 (defn main []
   (let [p (geo/Point 1. 2.)
-        shapes [(geo/Shape/Circle 1.) (geo/Shape/Square 2.) geo/Shape/Empty]]
+        shapes [(geo/Shape/Circle 1.)
+                (geo/Shape/Square 2.)
+                geo/Shape/Empty]]
     (print p)
     (print (geo/describe p))
     (for [i 3u]

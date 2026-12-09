@@ -5,22 +5,23 @@
 ; stateful closure is ever used from two places.
 (defn make-counter [amount: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n amount)
-      n)))
+    (fn [] (+= n amount) n)))
+
 (defn make-doubler [start: f32]: (Fn [] f32)
   (let [@var v start]
-    (fn []
-      (*= v 2.)
-      v)))
-(defn zero []: f32 0.)
+    (fn [] (*= v 2.) v)))
+
+(defn zero []: f32
+  0.)
 
 @local
-(var last: (Fn [] f32) zero)
+(var last: (Fn [] f32)
+     zero)
 
 (defn remember [g: (Fn [] f32)]: f32
   (= last g)
   0.)
+
 (defn plain [g: (Fn [] f32)]: f32
   (g))
 

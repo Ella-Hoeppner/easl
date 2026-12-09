@@ -1,9 +1,11 @@
-; Atomics on the CPU: constructed with an initial value that reaches the
-; GPU, and every atomic op, with the GPU's atomic increments visible to the
-; CPU and the CPU's to the GPU.
+;* Atomics on the CPU: constructed with an initial value that reaches the
+   GPU, and every atomic op, with the GPU's atomic increments visible to the
+   CPU and the CPU's to the GPU. *;
 
 (var counter: (Atomic u32))
+
 (var signed: (Atomic i32))
+
 (var counters: [4: (Atomic u32)])
 
 @compute

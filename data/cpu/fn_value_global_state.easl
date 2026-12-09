@@ -1,12 +1,11 @@
 ; A top-level variable holding a function value: assigned, called, reassigned.
 ; A stateful closure stored in the global advances in place across calls.
-(defn double [x: f32]: f32 (* x 2.))
+(defn double [x: f32]: f32
+  (* x 2.))
 
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 @local
 (var transform: (Fn [f32] f32))

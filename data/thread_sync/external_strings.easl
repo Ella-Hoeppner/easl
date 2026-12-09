@@ -21,4 +21,5 @@
                   (print name)
                   (print words)
                   (= name (concat name "!"))
-                  (= labeled (Labeled (concat "label " name) 0.5)))))
+                  (= labeled
+                     (Labeled (concat "label " name) 0.5)))))

@@ -10,7 +10,8 @@
 @cpu
 (defn main []
   (let [scale 0.5
-        one (fn [x: f32] (* x scale))
+        one (fn [x: f32]
+              (* x scale))
         two (wrap one 0.125)
         three (wrap two 0.25)
         four (wrap three -0.5)]

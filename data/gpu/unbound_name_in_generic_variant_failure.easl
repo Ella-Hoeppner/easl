@@ -6,5 +6,7 @@
 
 @cpu
 (defn main []
-  (let [x (if true (Some (Pair 1. (g 1.))) None)]
+  (let [x (if true
+            (Some (Pair 1. (g 1.)))
+            None)]
     (print 1u)))

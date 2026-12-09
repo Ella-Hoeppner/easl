@@ -1,6 +1,7 @@
 ; A runtime error in a program compiled in the browser, which reports
 ; where it happened in the sources.
-(defn share [total: u32 people: u32]: u32
+(defn share [total: u32
+             people: u32]: u32
   (/ total people))
 
 @cpu

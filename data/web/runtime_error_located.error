@@ -1,10 +1,10 @@
 integer division by zero
 runtime_error_located.easl
-3 | (defn share [total: u32 people: u32]: u32
-4 |   (/ total people))
+4 |              people: u32]: u32
+5 |   (/ total people))
       ^^^^^^^^^^^^^^^^
 called from:
 runtime_error_located.easl
-7 | (defn main []
-8 |   (print (share 120u 0u)))
+8 | (defn main []
+9 |   (print (share 120u 0u)))
              ^^^^^^^^^^^^^^^

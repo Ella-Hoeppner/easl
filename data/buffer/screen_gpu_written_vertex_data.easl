@@ -8,7 +8,10 @@
 
 @compute
 (defn build []
-  (= triangle [(vec2f -1. -1.) (vec2f 3. -1.) (vec2f -1. 3.)]))
+  (= triangle
+     [(vec2f -1. -1.)
+      (vec2f 3. -1.)
+      (vec2f -1. 3.)]))
 
 @vertex
 (defn data-vert [corner: vec2f]: vec4f
@@ -33,18 +36,21 @@
   (vec4f 0. 1. 0. 1.))
 
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (match frame
-        0u (do (dispatch-compute-shader build (vec3u 1u))
-               (dispatch-render-shaders data-vert red triangle))
-        1u (do (dispatch-render-shaders full-vert collapse 3u)
-               (dispatch-render-shaders data-vert red triangle))
-        2u (do (= triangle [(vec2f -1. -1.) (vec2f 3. -1.) (vec2f -1. 3.)])
-               (dispatch-render-shaders data-vert red triangle))
-        _ (close-window))
-      (= frame (+ frame 1u)))))
+  (spawn-window (fn []
+                  (match frame
+                    0u (do (dispatch-compute-shader build (vec3u 1u))
+                           (dispatch-render-shaders data-vert red triangle))
+                    1u (do (dispatch-render-shaders full-vert collapse 3u)
+                           (dispatch-render-shaders data-vert red triangle))
+                    2u (do (= triangle
+                              [(vec2f -1. -1.)
+                               (vec2f 3. -1.)
+                               (vec2f -1. 3.)])
+                           (dispatch-render-shaders data-vert red triangle))
+                    _ (close-window))
+                  (= frame (+ frame 1u)))))

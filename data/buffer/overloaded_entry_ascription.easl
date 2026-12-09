@@ -9,5 +9,7 @@
 
 @cpu
 (defn main []
-  (dispatch-compute-shader step: (Fn [] ()) (vec3u 1u))
+  (dispatch-compute-shader
+    step: (Fn [] ())
+    (vec3u 1u))
   (print out))

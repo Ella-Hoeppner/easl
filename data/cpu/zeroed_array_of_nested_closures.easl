@@ -12,12 +12,15 @@
   f: (Fn [f32] f32)
   weight: f32)
 
-(defn (map T U C: u32) [arr: [C: T]
-                        f: (Fn [T] U)]: [C: U]
-  (let [@var new-arr (zeroed-array)]
-    (for [i (array-length arr)]
-      (= (new-arr i) (f (arr i))))
-    new-arr))
+(defn (map T
+           U
+           C: u32)
+      [arr: [C: T]
+       f: (Fn [T] U)]: [C: U]
+      (let [@var new-arr (zeroed-array)]
+        (for [i (array-length arr)]
+          (= (new-arr i) (f (arr i))))
+        new-arr))
 
 (defn pick [first?: bool]: (Fn [f32] f32)
   (when first?
@@ -28,7 +31,8 @@
 (defn main []
   (let [layers (map [1. 2. 3.]
                     (fn [p]
-                      (Layer (make-layer p (scaler (* p 2.))) (* p 3.))))]
+                      (Layer (make-layer p (scaler (* p 2.)))
+                             (* p 3.))))]
     (for [i 3u]
       (let [layer (layers i)]
         (print (* layer.weight (layer.f 1.))))))

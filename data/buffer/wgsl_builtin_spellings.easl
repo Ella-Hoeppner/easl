@@ -15,7 +15,8 @@
 
 (defn shadowing-local [x: f32]: f32
   (let [arrayLength (* x 1000.)]
-    (+ arrayLength (f32 (array-length values)))))
+    (+ arrayLength
+       (f32 (array-length values)))))
 
 @cpu
 (defn main []
@@ -26,6 +27,7 @@
       (= (out 1u) (inverse-sqrt 4.))
       (= (out 2u) (shadowing-local 1.))
       (= (out 3u) (.x (sampler 7.)))
-      (= (out 4u) (f32 (array-length values))))
+      (= (out 4u)
+         (f32 (array-length values))))
     (vec3u 1u))
   (print out))

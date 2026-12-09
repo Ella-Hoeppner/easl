@@ -3,26 +3,42 @@
 ; capturing a stateful closure.
 (defn make-counter [amount: f32]: (Fn [f32] f32)
   (let [@var n 0.]
-    (fn [x]
-      (+= n amount)
-      (+ x n))))
-(defn inc [x: f32]: f32 (+ x 1.))
-(defn dbl [x: f32]: f32 (* x 2.))
-(defn twice [f: (Fn [f32] f32) x: f32]: f32 (f (f x)))
-(defn once [f: (Fn [f32] f32) x: f32]: f32 (f x))
+    (fn [x] (+= n amount) (+ x n))))
 
-(defn pick-inc [k: f32]: (Fn [f32] f32) inc)
+(defn inc [x: f32]: f32
+  (+ x 1.))
+
+(defn dbl [x: f32]: f32
+  (* x 2.))
+
+(defn twice [f: (Fn [f32] f32)
+             x: f32]: f32
+  (f (f x)))
+
+(defn once [f: (Fn [f32] f32)
+            x: f32]: f32
+  (f x))
+
+(defn pick-inc [k: f32]: (Fn [f32] f32)
+  inc)
+
 (defn pick-stored [k: f32]: (Fn [f32] f32)
   (let [fs [inc dbl]]
     (fs (u32 k))))
+
 (defn get-applier [k: f32]: (Fn [(Fn [f32] f32) f32] f32)
-  (if (> k 0.) twice once))
+  (if (> k 0.)
+    twice
+    once))
+
 (defn wrap [g: (Fn [f32] f32)]: (Fn [f32] f32)
   (fn [x] (* 10. (g x))))
 
 @cpu
 (defn main []
-  (let [fs [pick-inc pick-stored make-counter]
+  (let [fs [pick-inc
+            pick-stored
+            make-counter]
         gs [get-applier get-applier]
         ws [wrap wrap]
         c (make-counter 1.)]

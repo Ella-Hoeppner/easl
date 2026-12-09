@@ -2,7 +2,8 @@
 ; definition is shared by every use, so its function parameters can't be
 ; boxed for just the stored uses. (Top-level ones and lambdas written where
 ; they're stored can.)
-(defn inc [x: f32]: f32 (+ x 1.))
+(defn inc [x: f32]: f32
+  (+ x 1.))
 
 @cpu
 (defn main []

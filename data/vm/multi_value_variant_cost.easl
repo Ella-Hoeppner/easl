@@ -21,7 +21,10 @@
                 Sugared/Off
                 (Sugared/Gain (f32 i) (== (% i 2u) 0u)))]
         (match m
-          (Sugared/Gain amount on) (+= sum (if on amount 0.))
+          (Sugared/Gain amount on) (+= sum
+                                       (if on
+                                         amount
+                                         0.))
           Sugared/Off (+= sum 1.))))
     sum))
 
@@ -32,6 +35,9 @@
                 Manual/Off
                 (Manual/Gain (GainValues (f32 i) (== (% i 2u) 0u))))]
         (match m
-          (Manual/Gain g) (+= sum (if g.on g.amount 0.))
+          (Manual/Gain g) (+= sum
+                              (if g.on
+                                g.amount
+                                0.))
           Manual/Off (+= sum 1.))))
     sum))

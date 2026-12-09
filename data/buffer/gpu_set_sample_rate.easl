@@ -16,8 +16,7 @@
   (print (sample-rate))
   (set-sample-rate 48000u)
   (print (seconds 24000.))
-  (spawn-window
-    (fn []
-      (dispatch-compute-shader run (vec3u 1u))
-      (print out)
-      (close-window))))
+  (spawn-window (fn []
+                  (dispatch-compute-shader run (vec3u 1u))
+                  (print out)
+                  (close-window))))

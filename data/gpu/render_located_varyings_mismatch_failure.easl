@@ -10,7 +10,8 @@
 
 @vertex
 (defn vert [@{builtin vertex-index} i: u32]: VOut
-  (VOut (vec4f 0. 0. 0. 1.) (vec3f 1. 0. 0.)))
+  (VOut (vec4f 0. 0. 0. 1.)
+        (vec3f 1. 0. 0.)))
 
 @fragment
 (defn frag [in: FIn]: @{location 0} vec4f

@@ -12,15 +12,22 @@
 
 @vertex
 (defn vert [@{builtin vertex-index} i: u32]: Varyings
-  (Varyings (vec4f 0. 0. 0. 1.) (== i 0u) 0.5 (vec2b true (== i 1u))))
+  (Varyings (vec4f 0. 0. 0. 1.)
+            (== i 0u)
+            0.5
+            (vec2b true (== i 1u))))
 
 @fragment
 (defn frag [in: Varyings
             @{builtin front-facing} facing: bool]: vec4f
-  (if (and in.lit (any in.corners) facing)
+  (if (and in.lit
+           (any in.corners)
+           facing)
     (vec4f in.shade)
     (vec4f 0.)))
 
 @fragment
 (defn located-frag [@{location 1} lit: bool]: vec4f
-  (if lit (vec4f 1.) (vec4f 0.)))
+  (if lit
+    (vec4f 1.)
+    (vec4f 0.)))

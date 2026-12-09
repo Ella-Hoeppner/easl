@@ -2,9 +2,7 @@
 ; enum it lives in stays in use.
 (defn make-counter [amount: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n amount)
-      n)))
+    (fn [] (+= n amount) n)))
 
 @unpack
 (enum Voice
@@ -15,7 +13,8 @@
 (defn main []
   (let [@var v (Playing (make-counter 1.))]
     (match v
-      (Playing f) (let [g f] (print (g)))
+      (Playing f) (let [g f]
+                    (print (g)))
       Silent ())
     (match v
       (Playing f) (print (f))

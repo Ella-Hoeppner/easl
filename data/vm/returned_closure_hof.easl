@@ -1,4 +1,5 @@
-(defn scale [x: f32 m: f32]: f32
+(defn scale [x: f32
+             m: f32]: f32
   (* x m))
 
 (defn f []: f32

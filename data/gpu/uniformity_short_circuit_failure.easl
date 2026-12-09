@@ -6,6 +6,7 @@
 @compute
 @{workgroup-size 64}
 (defn work []
-  (let [b (&& (== (local-invocation-index) 0u) (synced))]
+  (let [b (&& (== (local-invocation-index) 0u)
+              (synced))]
     (when b
       (storage-barrier))))

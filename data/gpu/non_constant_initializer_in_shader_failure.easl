@@ -5,16 +5,21 @@
 (defn twice [x: u32]: u32
   (* 2u x))
 
-(def doubled: u32 (twice 3u))
+(def doubled: u32
+     (twice 3u))
 
 @local
-(var start: u32 (twice 4u))
+(var start: u32
+     (twice 4u))
 
-(def plain: u32 5u)
+(def plain: u32
+     5u)
 
-(def wave: (Option f32) (Some (sin 1.)))
+(def wave: (Option f32)
+     (Some (sin 1.)))
 
-(def fine: (Option f32) (Some (* 2. 0.5)))
+(def fine: (Option f32)
+     (Some (* 2. 0.5)))
 
 (defn or-zero [o: (Option f32)]: f32
   (match o
@@ -30,4 +35,6 @@
 
 @fragment
 (defn frag []: vec4f
-  (vec4f (+ (f32 (+ start plain)) (or-zero wave) (or-zero fine))))
+  (vec4f (+ (f32 (+ start plain))
+            (or-zero wave)
+            (or-zero fine))))

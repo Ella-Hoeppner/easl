@@ -14,7 +14,8 @@
              offset: f32]: (Fn [] f32)
   (fn []
     (+ offset
-       (* scale (+ (a) (mix-factor (b)))))))
+       (* scale
+          (+ (a) (mix-factor (b)))))))
 
 (defn blend [a: (Fn [] f32)
              b: (Fn [] f32)

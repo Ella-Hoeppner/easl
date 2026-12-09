@@ -9,7 +9,8 @@
 (struct App
   bufs: [Buf])
 
-@local (var app: App)
+@local
+(var app: App)
 
 (defn mark-saved [@var @ref b: Buf]
   (let [text b.text]
@@ -35,7 +36,12 @@
 
 @cpu
 (defn main []
-  (= app (App (into-dynamic-array [(Buf (into-dynamic-array [1u 2u 3u]) (zeroed-array 0u) (into-dynamic-array [7u 8u]) 1u)])))
+  (= app
+     (App (into-dynamic-array
+            [(Buf (into-dynamic-array [1u 2u 3u])
+                  (zeroed-array 0u)
+                  (into-dynamic-array [7u 8u])
+                  1u)])))
   (run 0u)
   (run 0u)
   (run-field 0u)

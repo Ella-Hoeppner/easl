@@ -5,9 +5,7 @@
 ; pattern).
 (defn counter []: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n 1.)
-      n)))
+    (fn [] (+= n 1.) n)))
 
 (defn bank []: (Fn [] f32)
   (let [@var fs ~[]: [(Fn [] f32)]]

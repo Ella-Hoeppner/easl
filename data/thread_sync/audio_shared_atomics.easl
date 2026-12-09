@@ -3,7 +3,9 @@
 ; rather than at iteration boundaries, and no snapshots are published or
 ; adopted for them.
 (var counter: (Atomic u32))
+
 (var level: (Atomic i32))
+
 (var hits: [3: (Atomic u32)])
 
 (defn voice []: f32

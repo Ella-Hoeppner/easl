@@ -12,11 +12,11 @@
 
 (defn (merge-layers C: u32)
       [layers: [C: (Fn [vec3f] vec3f)]]: (Fn [vec3f] vec3f)
-  (fn [pos]
-    (let [@var acc pos]
-      (for [i (array-length layers)]
-        (= acc ((layers i) acc)))
-      acc)))
+      (fn [pos]
+        (let [@var acc pos]
+          (for [i (array-length layers)]
+            (= acc ((layers i) acc)))
+          acc)))
 
 @fragment
 (defn frag []: vec4f

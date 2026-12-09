@@ -12,7 +12,8 @@
 @cpu
 (defn main []
   (let [scale 2.
-        one (fn [x: f32] (* x scale))
+        one (fn [x: f32]
+              (* x scale))
         two (wrap one 1.)
         three (wrap two 10.)
         four (wrap three 100.)]

@@ -5,7 +5,6 @@
 (defn main []
   (print "first")
   (print 2u)
-  (spawn-window
-    (fn []
-      (print (vec2f 1. 2.))
-      (close-window))))
+  (spawn-window (fn []
+                  (print (vec2f 1. 2.))
+                  (close-window))))

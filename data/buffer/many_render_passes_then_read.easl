@@ -1,10 +1,12 @@
-; Thousands of render passes in a row (alternating between two targets),
-; with nothing else in between, then a read of what they rendered.
+;* Thousands of render passes in a row (alternating between two targets),
+   with nothing else in between, then a read of what they rendered. *;
 
 @handle
 (var a: (Texture2D f32))
+
 @handle
 (var b: (Texture2D f32))
+
 (var value: vec4f)
 
 @vertex
@@ -15,11 +17,13 @@
     _ (vec4f -1. 3. 0. 1.)))
 
 @fragment
-(defn red []: vec4f (vec4f 1. 0. 0. 1.))
+(defn red []: vec4f
+  (vec4f 1. 0. 0. 1.))
 
 @compute
 (defn read-b []
-  (= value (texture-load b (vec2u 0u) 0u)))
+  (= value
+     (texture-load b (vec2u 0u) 0u)))
 
 @cpu
 (defn main []

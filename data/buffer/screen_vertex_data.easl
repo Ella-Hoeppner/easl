@@ -22,42 +22,71 @@
 
 @vertex
 (defn vert [c: Corner]: Varyings
-  (Varyings
-    (vec4f (.xy (* c.basis (vec3f c.position 1.))) 0. 1.)
-    (if (&& (== c.tag.id 7u) (== c.tag.offset -2i))
-      (vec4f (* c.color (+ (c.weights 0u) (c.weights 1u))) 1.)
-      (vec4f 0. 0. 1. 1.))))
+  (Varyings (vec4f (.xy (* c.basis (vec3f c.position 1.)))
+                   0.
+                   1.)
+            (if (&& (== c.tag.id 7u)
+                    (== c.tag.offset -2i))
+              (vec4f (* c.color
+                        (+ (c.weights 0u) (c.weights 1u)))
+                     1.)
+              (vec4f 0. 0. 1. 1.))))
 
 @fragment
 (defn frag [in: Varyings]: vec4f
   in.color)
 
-(defn make-corner [at: vec2f color: vec3f weights: [2: f32] basis: mat3x3f]: Corner
-  (Corner at color weights basis (Tag 7u -2i)))
+(defn make-corner [at: vec2f
+                   color: vec3f
+                   weights: [2: f32]
+                   basis: mat3x3f]: Corner
+  (Corner at
+          color
+          weights
+          basis
+          (Tag 7u -2i)))
 
-(defn fill [color: vec3f weights: [2: f32] basis: mat3x3f]
+(defn fill [color: vec3f
+            weights: [2: f32]
+            basis: mat3x3f]
   (= corners
-     [(make-corner (vec2f -1. -1.) color weights basis)
-      (make-corner (vec2f 3. -1.) color weights basis)
-      (make-corner (vec2f -1. 3.) color weights basis)]))
+     [(make-corner (vec2f -1. -1.)
+                   color
+                   weights
+                   basis)
+      (make-corner (vec2f 3. -1.)
+                   color
+                   weights
+                   basis)
+      (make-corner (vec2f -1. 3.)
+                   color
+                   weights
+                   basis)]))
 
 (def identity: mat3x3f
-  (mat3x3f 1. 0. 0. 0. 1. 0. 0. 0. 1.))
+     (mat3x3f 1. 0. 0. 0. 1. 0. 0. 0. 1.))
 
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @cpu
 (defn main []
   (spawn-window
     (fn []
       (match frame
-        0u (do (fill (vec3f 0.5 0. 0.) [0.25 0.75] identity)
+        0u (do (fill (vec3f 0.5 0. 0.)
+                     [0.25 0.75]
+                     identity)
                (dispatch-render-shaders vert frag corners))
-        1u (do (fill (vec3f 0. 1. 0.) [1. 0.] identity)
+        1u (do (fill (vec3f 0. 1. 0.)
+                     [1. 0.]
+                     identity)
                (dispatch-render-shaders vert frag corners))
         ; A zero matrix collapses the triangle: nothing is drawn.
-        2u (do (fill (vec3f 1. 1. 1.) [1. 0.] (mat3x3f 0. 0. 0. 0. 0. 0. 0. 0. 0.))
+        2u (do (fill (vec3f 1. 1. 1.)
+                     [1. 0.]
+                     (mat3x3f 0. 0. 0. 0. 0. 0. 0. 0. 0.))
                (dispatch-render-shaders vert frag corners))
         ; An inline vertex shader taking vertex data, with a capture.
         3u (let [shade (vec4f 0. 0. 1. 1.)]

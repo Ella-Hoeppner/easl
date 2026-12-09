@@ -4,7 +4,8 @@
 
 @compute
 (defn simulate []
-  (= (results (.x (global-invocation-id))) 1.))
+  (= (results (.x (global-invocation-id)))
+     1.))
 
 @cpu
 (defn main []

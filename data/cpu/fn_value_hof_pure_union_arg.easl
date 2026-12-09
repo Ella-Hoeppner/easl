@@ -1,10 +1,19 @@
 ; A stored higher-order function receiving a function chosen from an array
 ; of pure functions: the member's boxed parameter is a reference, so the
 ; union is dispatched by reference even though nothing mutates.
-(defn inc [x: f32]: f32 (+ x 1.))
-(defn dbl [x: f32]: f32 (* x 2.))
-(defn twice [f: (Fn [f32] f32) x: f32]: f32 (f (f x)))
-(defn once [f: (Fn [f32] f32) x: f32]: f32 (f x))
+(defn inc [x: f32]: f32
+  (+ x 1.))
+
+(defn dbl [x: f32]: f32
+  (* x 2.))
+
+(defn twice [f: (Fn [f32] f32)
+             x: f32]: f32
+  (f (f x)))
+
+(defn once [f: (Fn [f32] f32)
+            x: f32]: f32
+  (f x))
 
 @cpu
 (defn main []

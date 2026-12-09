@@ -2,9 +2,7 @@
 ; state when called through the field.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 (struct Holder
   f: (Fn [] f32))

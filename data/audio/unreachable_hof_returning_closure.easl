@@ -13,8 +13,7 @@
 ; Audio mode now reachability-filters from its own `@audio` entries (like the
 ; CPU runtime filters from `@cpu` entries), so an unreachable helper is never
 ; compiled. Both runtimes must compile and run this.
-(defn merge-distortion-layers
-  [layers: [(Fn [vec3f] vec3f)]]: (Fn [vec3f] vec3f)
+(defn merge-distortion-layers [layers: [(Fn [vec3f] vec3f)]]: (Fn [vec3f] vec3f)
   (fn [pos] pos))
 
 @audio

@@ -11,12 +11,13 @@
 
 (var seen: vec2f)
 
-(defn (nudge C: u32) [@var @ref points: [C: vec2f]]
-  (dispatch-compute-shader
-    (fn []
-      (let [i (.x (global-invocation-id))]
-        (+= (points i) (vec2f 1. 2.))))
-    (vec3u C 1u 1u)))
+(defn (nudge C: u32)
+      [@var @ref points: [C: vec2f]]
+      (dispatch-compute-shader
+        (fn []
+          (let [i (.x (global-invocation-id))]
+            (+= (points i) (vec2f 1. 2.))))
+        (vec3u C 1u 1u)))
 
 (defn nudge-all [@var @ref points: [vec2f]]
   (dispatch-compute-shader
@@ -25,11 +26,13 @@
         (+= (points i) (vec2f 1. 2.))))
     (vec3u (array-length points) 1u 1u)))
 
-(defn (sum-first C: u32) [@ref points: [C: vec2f]]: vec2f
-  (points 0u))
+(defn (sum-first C: u32)
+      [@ref points: [C: vec2f]]: vec2f
+      (points 0u))
 
-(defn (forward C: u32) [@var @ref points: [C: vec2f]]
-  (nudge points))
+(defn (forward C: u32)
+      [@var @ref points: [C: vec2f]]
+      (nudge points))
 
 (defn total [points: [2: vec2f]]: vec2f
   (+ (points 0u) (points 1u)))
@@ -37,10 +40,12 @@
 (defn print-result [f: (Fn [] vec2f)]
   (print (f)))
 
-(defn (scaled C: u32) [@ref points: [C: vec2f]]
-  (dispatch-compute-shader
-    (fn [] (= seen (* (points 0u) 10.)))
-    (vec3u 1u)))
+(defn (scaled C: u32)
+      [@ref points: [C: vec2f]]
+      (dispatch-compute-shader
+        (fn []
+          (= seen (* (points 0u) 10.)))
+        (vec3u 1u)))
 
 @cpu
 (defn main []
@@ -68,7 +73,8 @@
     (+= (points 0u) (vec2f 100.))
     (print points)
     (nudge points)
-    (= points [(vec2f 7.) (vec2f 8.)])
+    (= points
+       [(vec2f 7.) (vec2f 8.)])
     (print points)
     (nudge points)
     (let [copied points]
@@ -118,7 +124,8 @@
       (nudge-all spread)
       (= (spread 1u) (vec2f 50.))
       (nudge-all spread)
-      (= spread (push spread (vec2f 9.)))
+      (= spread
+         (push spread (vec2f 9.)))
       (nudge-all spread)
       (print spread))
     ; A `let` bound again each iteration.

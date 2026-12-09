@@ -22,7 +22,8 @@
 
 (defn f []: f32
   (let [scale (fn [p] (combine (* p 2.)))
-        shift (fn [p] (combine (+ p (vec3f 1.))))
+        shift (fn [p]
+                (combine (+ p (vec3f 1.))))
         merged (apply-layers [scale shift])]
     (+ (.x (merged (vec3f 1.)))
        (.x (scale (vec3f 3.))))))

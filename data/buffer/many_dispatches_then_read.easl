@@ -1,10 +1,11 @@
-; Thousands of dispatches with no CPU read in between, then a read.
+;* Thousands of dispatches with no CPU read in between, then a read. *;
 
 (var counter: [1: u32])
 
 @compute
 (defn bump []
-  (= (counter 0u) (+ (counter 0u) 1u)))
+  (= (counter 0u)
+     (+ (counter 0u) 1u)))
 
 @cpu
 (defn main []

@@ -20,12 +20,20 @@
 
 @cpu
 (defn main []
-  (let [layers [(Layer (make-layer (vec3f 1. 0. 0.) 10. (scaler 2.)) 1.)
-                (Layer (make-layer (vec3f 0. 1. 0.) 20. (scaler 3.)) 2.)]]
+  (let [layers [(Layer (make-layer (vec3f 1. 0. 0.)
+                                   10.
+                                   (scaler 2.))
+                       1.)
+                (Layer (make-layer (vec3f 0. 1. 0.)
+                                   20.
+                                   (scaler 3.))
+                       2.)]]
     (dispatch-compute-shader
       (fn []
         (for [i 2u]
           (let [layer (layers i)]
-            (= (out i) (* layer.weight (layer.f (vec3f 1. 2. 3.)))))))
+            (= (out i)
+               (* layer.weight
+                  (layer.f (vec3f 1. 2. 3.)))))))
       (vec3u 1u))
     (print out)))

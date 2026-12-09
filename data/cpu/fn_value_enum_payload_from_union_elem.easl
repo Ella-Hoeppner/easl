@@ -1,8 +1,13 @@
 ; An enum payload filled both from an element of a union array and from a plain
 ; function.
-(defn double [x: f32]: f32 (* x 2.))
-(defn increment [x: f32]: f32 (+ x 1.))
-(defn negate [x: f32]: f32 (- 0. x))
+(defn double [x: f32]: f32
+  (* x 2.))
+
+(defn increment [x: f32]: f32
+  (+ x 1.))
+
+(defn negate [x: f32]: f32
+  (- 0. x))
 
 @unpack
 (enum Op

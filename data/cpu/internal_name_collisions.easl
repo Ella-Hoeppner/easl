@@ -20,7 +20,9 @@
 (defn fnbox-apply [x: f32]: f32
   (+ x 40.))
 
-(def computed: u32 (+ ($init_globals) (init-globals)))
+(def computed: u32
+     (+ ($init_globals)
+        (init-globals)))
 
 (defn double [x: f32]: f32
   (* x 2.))
@@ -28,11 +30,13 @@
 (defn triple [x: f32]: f32
   (* x 3.))
 
-(defn apply-each [fs: [2: (Fn [f32] f32)] x: f32]: f32
+(defn apply-each [fs: [2: (Fn [f32] f32)]
+                  x: f32]: f32
   (+ ((fs 0u) x) ((fs 1u) x)))
 
 ; Called with a stored function and with a stateful closure, which is lent.
-(defn call-it [f: (Fn [f32] f32) x: f32]: f32
+(defn call-it [f: (Fn [f32] f32)
+               x: f32]: f32
   (f x))
 
 @cpu

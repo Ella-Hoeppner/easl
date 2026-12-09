@@ -3,7 +3,8 @@
 (defn sixteenths [n: u32]: f32
   (/ (f32 n) 16.))
 
-(def level: f32 (sixteenths 3u))
+(def level: f32
+     (sixteenths 3u))
 
 (defn voice []: f32
   level)
@@ -11,5 +12,4 @@
 @cpu
 (defn main []
   (start-audio voice)
-  (spawn-window (fn []
-                  (print level))))
+  (spawn-window (fn [] (print level))))

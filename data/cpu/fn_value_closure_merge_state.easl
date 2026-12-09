@@ -2,12 +2,12 @@
 ; state across calls, whichever branch produced it.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 (defn pick-counter [flag: bool]: (Fn [] f32)
-  (if flag (make-counter 1.) (make-counter 10.)))
+  (if flag
+    (make-counter 1.)
+    (make-counter 10.)))
 
 @cpu
 (defn main []

@@ -3,12 +3,11 @@
 ; every call.
 (defn make-osc [inc: f32]: (Fn [] f32)
   (let [@var phase 0.]
-    (fn []
-      (+= phase inc)
-      phase)))
+    (fn [] (+= phase inc) phase)))
 
 (defn make-mix [oscs: [2: (Fn [] f32)]]: (Fn [] f32)
-  (fn [] (+ ((oscs 0u)) ((oscs 1u)))))
+  (fn []
+    (+ ((oscs 0u)) ((oscs 1u)))))
 
 @cpu
 (defn main []

@@ -10,6 +10,5 @@
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (dispatch-render-shaders vert frag corners))))
+  (spawn-window (fn []
+                  (dispatch-render-shaders vert frag corners))))

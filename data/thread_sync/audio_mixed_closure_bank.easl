@@ -23,5 +23,6 @@
 
 @cpu
 (defn main []
-  (start-audio (mix [(create-rising 0.125) (create-falling 0.25)]))
+  (start-audio (mix [(create-rising 0.125)
+                     (create-falling 0.25)]))
   (spawn-window (fn [] ())))

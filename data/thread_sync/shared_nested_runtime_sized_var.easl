@@ -15,7 +15,8 @@
                    (for [i (length layers)]
                      (+= sum ((.data (layers i)) 0u)))
                    sum)))
-  (spawn-window
-    (fn []
-      (= layers
-         (push layers (Layer (into-dynamic-array [0.5 0.25]) 1u))))))
+  (spawn-window (fn []
+                  (= layers
+                     (push layers
+                           (Layer (into-dynamic-array [0.5 0.25])
+                                  1u))))))

@@ -235,7 +235,7 @@ fn vm_audio_driver_index_error() {
       "index 4 is out of bounds for length 4\n\
        data/audio/index_error.easl\n\
        6 | (defn f []: f32\n\
-       7 |   (+ (table (u32 (* (audio-time) 8.))) 0.5))\n         \
+       7 |   (+ (table (u32 (* (audio-time) 8.)))\n         \
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
         .to_string()
     )
@@ -282,7 +282,7 @@ fn serialized_audio_error_location() {
       "index 4 is out of bounds for length 4\n\
        data/audio/index_error.easl\n\
        6 | (defn f []: f32\n\
-       7 |   (+ (table (u32 (* (audio-time) 8.))) 0.5))\n         \
+       7 |   (+ (table (u32 (* (audio-time) 8.)))\n         \
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
         .to_string()
     )

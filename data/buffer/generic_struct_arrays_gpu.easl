@@ -5,7 +5,8 @@
   items: [4: T]
   scale: T)
 
-(struct (Ring T N: u32)
+(struct (Ring T
+              N: u32)
   slots: [N: T]
   head: u32)
 
@@ -17,16 +18,22 @@
   (Both (Pair T))
   (Neither u32))
 
-(defn (quad-pick T) [q: (Quad T) i: u32]: T
-  (q.items i))
+(defn (quad-pick T)
+      [q: (Quad T)
+       i: u32]: T
+      (q.items i))
 
-(defn (ring-current T N: u32) [@ref r: (Ring T N)]: T
-  (r.slots r.head))
+(defn (ring-current T
+                    N: u32)
+      [@ref r: (Ring T N)]: T
+      (r.slots r.head))
 
-(defn (maybe-second T) [m: (Maybe T) fallback: T]: T
-  (match m
-    (Maybe/Both p) p.b
-    _ fallback))
+(defn (maybe-second T)
+      [m: (Maybe T)
+       fallback: T]: T
+      (match m
+        (Maybe/Both p) p.b
+        _ fallback))
 
 @storage-write
 (var ring: (Ring f32 3u))
@@ -39,8 +46,10 @@
   (let [q (Quad [1. 2. 3. 4.] 2.)
         qu (Quad [2u 1u 1u 1u] 3u)
         m: (Maybe f32) (Maybe/Both (Pair 5. 6.))]
-    (= (out 0u) (* (quad-pick q 3u) q.scale))
-    (= (out 1u) (f32 (* (quad-pick qu 0u) qu.scale)))
+    (= (out 0u)
+       (* (quad-pick q 3u) q.scale))
+    (= (out 1u)
+       (f32 (* (quad-pick qu 0u) qu.scale)))
     (= (out 2u) (ring-current ring))
     (= (out 3u) (maybe-second m 0.))))
 

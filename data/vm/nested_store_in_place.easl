@@ -4,7 +4,9 @@
 (var samples: [[f32]])
 
 (defn setup []: f32
-  (= samples ~[(zeroed-array 1000u) (zeroed-array 1000u)])
+  (= samples
+     ~[(zeroed-array 1000u)
+       (zeroed-array 1000u)])
   0.)
 
 (defn record []: f32

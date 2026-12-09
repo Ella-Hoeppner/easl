@@ -8,7 +8,7 @@
 @cpu
 (defn main []
   (let [offset 1.5]
-    (spawn-window
-      (fn []
-        (print ((twice (fn [x] (+ x offset))) 1.))
-        (close-window)))))
+    (spawn-window (fn []
+                    (print ((twice (fn [x] (+ x offset)))
+                            1.))
+                    (close-window)))))

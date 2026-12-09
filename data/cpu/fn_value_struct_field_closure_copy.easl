@@ -2,11 +2,14 @@
 ; the field, and when the struct is lent to an `@var @ref` parameter.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
-(struct Holder f: (Fn [] f32))
-(defn use-holder [@var @ref h: Holder]: f32 (h.f))
+    (fn [] (+= n inc) n)))
+
+(struct Holder
+  f: (Fn [] f32))
+
+(defn use-holder [@var @ref h: Holder]: f32
+  (h.f))
+
 @cpu
 (defn main []
   (let [@var h (Holder (make-counter 1.))]

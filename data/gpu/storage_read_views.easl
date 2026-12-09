@@ -16,12 +16,16 @@
   (point (- (array-length points) 1u)))
 
 @compute
-(defn step-points [@{builtin global-invocation-id} id: vec3u]
-  (= (points id.x) (+ (point id.x) (last-point))))
+(defn step-points [@{builtin global-invocation-id}
+                   id: vec3u]
+  (= (points id.x)
+     (+ (point id.x) (last-point))))
 
 @vertex
 (defn vert [@{builtin vertex-index} i: u32]: vec4f
-  (vec4f (+ (point i) (last-point)) 0. 1.))
+  (vec4f (+ (point i) (last-point))
+         0.
+         1.))
 
 @vertex
 (defn plain-vert [@{builtin vertex-index} i: u32]: vec4f

@@ -35,9 +35,12 @@
                           (parse "-0.25")
                           (parse "3f")
                           (parse "+4")]
-        signed: [3: i32] [(parse "-7") (parse "7i") (parse "+7")]
+        signed: [3: i32] [(parse "-7")
+                          (parse "7i")
+                          (parse "+7")]
         unsigned: [2: u32] [(parse "7") (parse "7u")]
-        flags: [2: bool] [(parse "true") (parse " false\n")]]
+        flags: [2: bool] [(parse "true")
+                          (parse " false\n")]]
     (print floats)
     (print signed)
     (print unsigned)

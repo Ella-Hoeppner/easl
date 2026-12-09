@@ -3,6 +3,7 @@
 (defn use-locally [@ref x: f32]: f32
   (let [fs [(fn [] x) (fn [] (* x 2.))]]
     (+ ((fs 0u)) ((fs 1u)))))
+
 @cpu
 (defn main []
   (let [v 1.]

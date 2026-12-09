@@ -205,7 +205,9 @@
                         (* range))]
               (* (spectrum-amplitude f (audio-time))
                  (osc (+ (rand)
-                         (* (audio-time) fundamental (pow 2 f))))))))
+                         (* (audio-time)
+                            fundamental
+                            (pow 2 f))))))))
       (= filter
          (mix filter
               #_sum

@@ -39,23 +39,32 @@
        None -1.))
   (= (out 1u)
      (if (.visible settings)
-       (* (size (.shape settings)) (.scale settings))
+       (* (size (.shape settings))
+          (.scale settings))
        0.))
   (= (out 2u) (size (shapes 0u)))
   (= (out 3u) (size (shapes 1u))))
 
 @cpu
 (defn main []
-  (= light-pos (Some (vec2f 1. 2.)))
-  (= settings (Settings (Shape/Ring 2. (vec3f 0. 0. 0.5)) true 3.))
-  (= shapes [(Shape/Box (vec2f 3. 4.)) Shape/Dot])
-  (spawn-window
-    (fn []
-      (dispatch-compute-shader read (vec3u 1u))
-      (print out)
-      (= light-pos None)
-      (= settings (Settings Shape/Dot false 1.))
-      (= shapes [Shape/Dot (Shape/Ring 1. (vec3f 0. 0. 0.25))])
-      (dispatch-compute-shader read (vec3u 1u))
-      (print out)
-      (close-window))))
+  (= light-pos
+     (Some (vec2f 1. 2.)))
+  (= settings
+     (Settings (Shape/Ring 2. (vec3f 0. 0. 0.5))
+               true
+               3.))
+  (= shapes
+     [(Shape/Box (vec2f 3. 4.))
+      Shape/Dot])
+  (spawn-window (fn []
+                  (dispatch-compute-shader read (vec3u 1u))
+                  (print out)
+                  (= light-pos None)
+                  (= settings
+                     (Settings Shape/Dot false 1.))
+                  (= shapes
+                     [Shape/Dot
+                      (Shape/Ring 1. (vec3f 0. 0. 0.25))])
+                  (dispatch-compute-shader read (vec3u 1u))
+                  (print out)
+                  (close-window))))

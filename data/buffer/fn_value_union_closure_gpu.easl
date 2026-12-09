@@ -27,9 +27,11 @@
   (dispatch-compute-shader
     (fn []
       (let [scale (fn [p] (combine (* p 2.)))
-            shift (fn [p] (combine (+ p (vec3f 1.))))
+            shift (fn [p]
+                    (combine (+ p (vec3f 1.))))
             merged (apply-layers [scale shift])]
-        (= outp (+ (.x (merged (vec3f 1.)))
-                   (.x (scale (vec3f 3.)))))))
+        (= outp
+           (+ (.x (merged (vec3f 1.)))
+              (.x (scale (vec3f 3.)))))))
     (vec3u 1u))
   (print outp))

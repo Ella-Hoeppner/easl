@@ -1,6 +1,7 @@
 ; Higher-order lambdas written directly where they're stored are retyped in
 ; place (their function parameters boxed); one captures a local.
-(defn inc [x: f32]: f32 (+ x 1.))
+(defn inc [x: f32]: f32
+  (+ x 1.))
 
 @cpu
 (defn main []

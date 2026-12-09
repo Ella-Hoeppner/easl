@@ -29,9 +29,13 @@
 @cpu
 (defn main []
   (print (keep (print 7i) 9i))
-  (print (combine (mark 1i) (let [x (mark 2i)] (+ x 1i))))
+  (print (combine (mark 1i)
+                  (let [x (mark 2i)]
+                    (+ x 1i))))
   (= counter 1i)
-  (print (combine counter (let [y (bump)] y)))
+  (print (combine counter
+                  (let [y (bump)]
+                    y)))
   (print (three (mark 4i)
                 (print 5i)
                 (match (mark 6i)

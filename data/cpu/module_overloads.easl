@@ -18,7 +18,9 @@
   (print (describe (Pair 1. 2.)))
   (let [q: Pair ~3.]
     (print q))
-  (print (+ (Pair 1. 2.) (Pair 3. 4.) (Pair 5. 6.)))
+  (print (+ (Pair 1. 2.)
+            (Pair 3. 4.)
+            (Pair 5. 6.)))
   (print (+ 1. 2.))
   (print (p/sum (Pair 1. 1.) (Pair 2. 2.)))
   (print (apply-to describe 7u)))

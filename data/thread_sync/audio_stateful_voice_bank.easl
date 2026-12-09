@@ -11,7 +11,8 @@
   (let [@var voices ~[]: [(Fn [] f32)]]
     (fn []
       (when (< (array-length voices) 2u)
-        (= voices (push voices (osc 0.125))))
+        (= voices
+           (push voices (osc 0.125))))
       (let [@var total 0.]
         (for [i (array-length voices)]
           (+= total ((voices i))))

@@ -2,7 +2,10 @@
 ; capture's global holds the closure's scope, stored with its bool as a
 ; `u32` (see `host_encoding`).
 (defn make-pick [flag: bool]: (Fn [] f32)
-  (fn [] (if flag 1. 0.)))
+  (fn []
+    (if flag
+      1.
+      0.)))
 
 @storage-write
 (var out: [1: f32])
@@ -10,5 +13,6 @@
 @cpu
 (defn main []
   (let [pick (make-pick true)]
-    (dispatch-compute-shader (fn [] (= (out 0u) (pick)))
-                             (vec3u 1u))))
+    (dispatch-compute-shader
+      (fn [] (= (out 0u) (pick)))
+      (vec3u 1u))))

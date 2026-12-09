@@ -8,7 +8,8 @@
 
 (defn note [digit: f32
             value: bool]: bool
-  (= order-log (+ (* order-log 10.) digit))
+  (= order-log
+     (+ (* order-log 10.) digit))
   value)
 
 (defn f []: f32
@@ -20,5 +21,7 @@
       (let [x (note 4. true)]
         x))
   (|| (note 5. true)
-      (if (note 6. true) true false))
+      (if (note 6. true)
+        true
+        false))
   order-log)

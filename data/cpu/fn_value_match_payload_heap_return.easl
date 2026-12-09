@@ -4,15 +4,11 @@
 ; value: an empty array / empty string.
 (defn make-buf [k: f32]: (Fn [] [f32])
   (let [@var n 0.]
-    (fn []
-      (+= n k)
-      ~[n n])))
+    (fn [] (+= n k) ~[n n])))
 
 (defn make-name [k: f32]: (Fn [] String)
   (let [@var n 0.]
-    (fn []
-      (+= n k)
-      (string n))))
+    (fn [] (+= n k) (string n))))
 
 @unpack
 (enum Voice

@@ -23,5 +23,6 @@
   (vec4f (* c.m c.v) 0. 1.))
 
 @vertex
-(defn params [@{location 4} a: vec2f @{location 4} b: vec2f]: vec4f
+(defn params [@{location 4} a: vec2f
+              @{location 4} b: vec2f]: vec4f
   (vec4f (+ a b) 0. 1.))

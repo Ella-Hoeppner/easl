@@ -2,6 +2,7 @@
 ; own module, from a library (whose private overload stays private), and in
 ; a module importing the struct. In type positions the name is the struct.
 (import "modules/constructors.easl")
+
 (import "modules/geometry.easl")
 
 (struct Settings

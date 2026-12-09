@@ -7,23 +7,28 @@
 (var out: [2: u32])
 
 (defn make-pick [on: bool]: (Fn [] u32)
-  (fn [] (if on 7u 3u)))
+  (fn []
+    (if on
+      7u
+      3u)))
 
 @compute
 @{workgroup-size 1}
-(defn run [@{builtin global-invocation-id} id: vec3u]
+(defn run [@{builtin global-invocation-id}
+           id: vec3u]
   (= (out 0u) (+ (out 0u) (pick))))
 
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (= pick (make-pick (== frame 0u)))
-      (dispatch-compute-shader run (vec3u 1u))
-      (when (== frame 1u)
-        (print out)
-        (close-window))
-      (= frame (+ frame 1u)))))
+  (spawn-window (fn []
+                  (= pick
+                     (make-pick (== frame 0u)))
+                  (dispatch-compute-shader run (vec3u 1u))
+                  (when (== frame 1u)
+                    (print out)
+                    (close-window))
+                  (= frame (+ frame 1u)))))

@@ -7,24 +7,32 @@
   items: [T]
   count: u32)
 
-(defn (vec-new T) [first: T]: (Vec T)
-  (Vec (into-dynamic-array [first]) 1u))
+(defn (vec-new T)
+      [first: T]: (Vec T)
+      (Vec (into-dynamic-array [first])
+           1u))
 
-(defn (vec-push T) [@var @ref v: (Vec T) x: T]
-  (= v.items (push v.items x))
-  (+= v.count 1u))
+(defn (vec-push T)
+      [@var @ref v: (Vec T)
+       x: T]
+      (= v.items (push v.items x))
+      (+= v.count 1u))
 
-(defn (vec-get T) [v: (Vec T) i: u32]: T
-  (v.items i))
+(defn (vec-get T)
+      [v: (Vec T)
+       i: u32]: T
+      (v.items i))
 
-(defn (vec-last T) [@ref v: (Vec T)]: T
-  (v.items (- v.count 1u)))
+(defn (vec-last T)
+      [@ref v: (Vec T)]: T
+      (v.items (- v.count 1u)))
 
 (struct (Pair T)
   a: T
   b: T)
 
-(struct (Ring T N: u32)
+(struct (Ring T
+              N: u32)
   slots: [N: T]
   head: u32)
 
@@ -32,10 +40,11 @@
   (Leaf [T])
   (Node u32))
 
-(defn (tree-size T) [t: (Tree T)]: u32
-  (match t
-    (Tree/Leaf items) (array-length items)
-    (Tree/Node n) n))
+(defn (tree-size T)
+      [t: (Tree T)]: u32
+      (match t
+        (Tree/Leaf items) (array-length items)
+        (Tree/Node n) n))
 
 (struct (Bag T)
   vecs: [(Vec T)]
@@ -62,7 +71,8 @@
     (print fs)
     (let [r: (Ring f32 3u) (Ring [1. 2. 3.] 1u)
           t: (Tree u32) (Tree/Leaf (into-dynamic-array [1u 2u 3u]))
-          bag (Bag (into-dynamic-array [fs fs]) (Pair fs.items (push fs.items 9.)))]
+          bag (Bag (into-dynamic-array [fs fs])
+                   (Pair fs.items (push fs.items 9.)))]
       (print (r.slots r.head))
       (print (tree-size t))
       (print (array-length bag.vecs))

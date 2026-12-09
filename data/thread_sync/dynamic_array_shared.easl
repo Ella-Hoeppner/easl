@@ -7,7 +7,8 @@
 
 @audio
 (defn f []: f32
-  (sample (% (u32 (* (audio-time) (sample-rate))) 3u)))
+  (sample (% (u32 (* (audio-time) (sample-rate)))
+             3u)))
 
 @cpu
 (defn main []

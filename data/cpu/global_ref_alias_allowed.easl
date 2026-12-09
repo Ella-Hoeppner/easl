@@ -4,12 +4,14 @@
 ; reads the length of an array whose element it holds (an element can't
 ; change the length).
 (var grid: [[u32]])
+
 (var other: [u32])
 
 (defn sum-both [@ref row: [u32]]: u32
   (+ (row 0u) ((grid 1u) 0u)))
 
-(defn set-first [@var @ref row: [u32] value: u32]
+(defn set-first [@var @ref row: [u32]
+                 value: u32]
   (= (row 0u) value))
 
 (defn set-through-helper [@var @ref row: [u32]]
@@ -19,7 +21,8 @@
   (= (row 1u) (other 0u)))
 
 (defn write-grid-from-copy [row: [u32]]
-  (= ((grid 1u) 1u) (+ (row 0u) 100u)))
+  (= ((grid 1u) 1u)
+     (+ (row 0u) 100u)))
 
 (defn bump-with-count [@var @ref row: [u32]]
   (+= (row 0u) (array-length grid)))

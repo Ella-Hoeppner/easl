@@ -23,5 +23,6 @@
 
 @cpu
 (defn main []
-  (start-audio (chain [pass halve] (create-counter 0.09375)))
+  (start-audio (chain [pass halve]
+                      (create-counter 0.09375)))
   (spawn-window (fn [] ())))

@@ -4,9 +4,7 @@
 ; identities; the emitted WGSL must contain it as an ordinary function.
 (defn make-scaler []: (Fn [f32] f32)
   (let [@var n 1.]
-    (fn [x]
-      (+= n 1.)
-      (* x n))))
+    (fn [x] (+= n 1.) (* x n))))
 
 (defn doubled [generator: (Fn [] (Fn [f32] f32))]: (Fn [f32] f32)
   (let [first (generator)

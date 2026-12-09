@@ -1,7 +1,8 @@
 ; Privacy is per overload: only the public `describe` is exported, so this
 ; file's own `(describe u32)` doesn't conflict with the private one, while
 ; inside the module both overloads are visible.
-(import lib "modules/overload_privacy.easl")
+(import lib
+        "modules/overload_privacy.easl")
 
 (use lib)
 

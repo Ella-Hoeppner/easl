@@ -7,5 +7,7 @@
 
 (defn f []: f32
   (+ (classify (vec3u 1u 2u 4u))
-     (* 10. (classify (vec3u 1u 2u 3u)))
-     (* 100. (classify (vec3u 0u 2u 3u)))))
+     (* 10.
+        (classify (vec3u 1u 2u 3u)))
+     (* 100.
+        (classify (vec3u 0u 2u 3u)))))

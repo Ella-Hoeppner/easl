@@ -23,7 +23,8 @@
 (defn main []
   (let [@var m (Manual/Gain (GainValues 5. true))]
     (print (match m
-             (Manual/Gain g) (do (= m (Manual/Gain (GainValues 9. true)))
+             (Manual/Gain g) (do (= m
+                                    (Manual/Gain (GainValues 9. true)))
                                  g.amount)
              Manual/Off 0.)))
   (let [@var n (Note/Pitch 60u 0.5)]
@@ -31,7 +32,8 @@
              (Note/Pitch pitch velocity) (do (= n Note/Rest)
                                              (+ (f32 pitch) velocity))
              Note/Rest 0.)))
-  (= global-note (Note/Pitch 64u 0.25))
+  (= global-note
+     (Note/Pitch 64u 0.25))
   (print (match global-note
            (Note/Pitch pitch velocity) (do (reset-global)
                                            (+ (f32 pitch) velocity))

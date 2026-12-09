@@ -11,10 +11,12 @@
      (* d 2u))
 
 @local
-(var e: f32 (+ f 1.))
+(var e: f32
+     (+ f 1.))
 
 @local
-(var f: f32 (* e 2.))
+(var f: f32
+     (* e 2.))
 
 (def fine: u32
      (+ a 0u))

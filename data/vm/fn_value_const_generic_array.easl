@@ -8,12 +8,13 @@
 ; a lambda AST node carrying an enum type, which later validation rejected.
 ;
 ;   m(3): 3 -> double 6 -> inc 7
-(defn (merge C: u32) [fns: [C: (Fn [f32] f32)]]: (Fn [f32] f32)
-  (fn [x]
-    (let [@var q x]
-      (for [i (array-length fns)]
-        (= q ((fns i) q)))
-      q)))
+(defn (merge C: u32)
+      [fns: [C: (Fn [f32] f32)]]: (Fn [f32] f32)
+      (fn [x]
+        (let [@var q x]
+          (for [i (array-length fns)]
+            (= q ((fns i) q)))
+          q)))
 
 (defn f []: f32
   (let [m (merge [(fn [x] (* x 2.))

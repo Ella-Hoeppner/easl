@@ -14,7 +14,8 @@
   (let [@var phases: [f32] (zeroed-array 2)]
     (* (* (fn [] 2.)
           (fn []
-            (= (phases 0u) (% (+ (phases 0u) 0.125) 1.))
+            (= (phases 0u)
+               (% (+ (phases 0u) 0.125) 1.))
             (phases 0u)))
        0.5)))
 

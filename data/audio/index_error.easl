@@ -4,6 +4,7 @@
 
 @audio
 (defn f []: f32
-  (+ (table (u32 (* (audio-time) 8.))) 0.5))
+  (+ (table (u32 (* (audio-time) 8.)))
+     0.5))
 
 @cpu (defn main [])

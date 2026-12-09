@@ -1,6 +1,7 @@
 @vertex
 (defn v [@{builtin vertex-index} i: u32
-         @{builtin instance-index} instance: u32]: @{builtin position} vec4f
+         @{builtin instance-index}
+         instance: u32]: @{builtin position} vec4f
   (vec4f (f32 i) (f32 instance) 0. 1.))
 
 @fragment

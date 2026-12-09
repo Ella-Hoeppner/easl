@@ -79,15 +79,15 @@
                        (* (/ dimensions
                              (min dimensions.x dimensions.y))))
         base-scene-sdf (fn [pos: vec3f]: f32
-                           #_(let [@var min-d 1000.]
-                               (for [i (array-length shapes)]
-                                 (= min-d
-                                    (min min-d
-                                         (let [shape (shapes i)]
-                                           (sd-torus (- pos.xzy shape.pos)
-                                                     (* (vec2f 0.5 0.2) 1.))))))
-                               min-d)
-                           (sd-torus pos.xzy (vec2f 0.5 0.2)))
+                         #_(let [@var min-d 1000.]
+                             (for [i (array-length shapes)]
+                               (= min-d
+                                  (min min-d
+                                       (let [shape (shapes i)]
+                                         (sd-torus (- pos.xzy shape.pos)
+                                                   (* (vec2f 0.5 0.2) 1.))))))
+                             min-d)
+                         (sd-torus pos.xzy (vec2f 0.5 0.2)))
         camera-ray (Ray (vec3f 0. 0. -1.)
                         (normalize (vec3f screen-pos 1.)))
         surface-dist (raymarch base-scene-sdf camera-ray)]
@@ -109,10 +109,10 @@
   (= dimensions
      (vec2f (window-resolution)))
   (= shapes (zeroed-array 3))
-  (dispatch-compute-shader randomize-shapes
-                           (vec3u (array-length shapes) 1u 1u))
+  (dispatch-compute-shader
+    randomize-shapes
+    (vec3u (array-length shapes) 1u 1u))
   (spawn-window (fn []
-                    (= dimensions
-                       (vec2f (window-resolution)))
-                    (dispatch-render-shaders vertex fragment 3))))
-
+                  (= dimensions
+                     (vec2f (window-resolution)))
+                  (dispatch-render-shaders vertex fragment 3))))

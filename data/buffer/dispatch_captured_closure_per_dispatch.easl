@@ -13,23 +13,27 @@
 (var out: [8: f32])
 
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (for [j 2u]
-        (let [g (make-scale (+ (f32 j) (* 10. (f32 frame))))
-              h (make-offset-of g 100.)
-              base (* 4u frame)]
-          (dispatch-compute-shader
-            (fn [] (= (out (+ base j)) (+ (g 1.) (h 1.))))
-            (vec3u 1u))
-          (dispatch-compute-shader
-            (fn [] (= (out (+ base (+ 2u j))) (h 2.)))
-            (vec3u 1u))))
-      (+= frame 1u)
-      (when (>= frame 2u)
-        (close-window))))
+  (spawn-window (fn []
+                  (for [j 2u]
+                    (let [g (make-scale (+ (f32 j) (* 10. (f32 frame))))
+                          h (make-offset-of g 100.)
+                          base (* 4u frame)]
+                      (dispatch-compute-shader
+                        (fn []
+                          (= (out (+ base j))
+                             (+ (g 1.) (h 1.))))
+                        (vec3u 1u))
+                      (dispatch-compute-shader
+                        (fn []
+                          (= (out (+ base (+ 2u j)))
+                             (h 2.)))
+                        (vec3u 1u))))
+                  (+= frame 1u)
+                  (when (>= frame 2u)
+                    (close-window))))
   (print out))

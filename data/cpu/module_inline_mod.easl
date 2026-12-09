@@ -4,26 +4,26 @@
      10.)
 
 (mod math
-  @private
-  (def offset: f32
-       1.)
-  (defn add-base [x: f32]: f32
-    (+ (+ x base) offset))
-  (mod inner
-    (defn twice-offset []: f32
-      (* 2. offset)))
-  (enum Sign
-    Positive
-    Negative)
-  (defn sign-of [x: f32]: Sign
-    (if (< x 0.)
-      Sign/Negative
-      Sign/Positive)))
+     @private
+     (def offset: f32
+          1.)
+     (defn add-base [x: f32]: f32
+       (+ (+ x base) offset))
+     (mod inner
+          (defn twice-offset []: f32
+            (* 2. offset)))
+     (enum Sign
+       Positive
+       Negative)
+     (defn sign-of [x: f32]: Sign
+       (if (< x 0.)
+         Sign/Negative
+         Sign/Positive)))
 
 (mod helpers
-  (use math [add-base])
-  (defn add-base-twice [x: f32]: f32
-    (add-base (add-base x))))
+     (use math [add-base])
+     (defn add-base-twice [x: f32]: f32
+       (add-base (add-base x))))
 
 (use helpers)
 

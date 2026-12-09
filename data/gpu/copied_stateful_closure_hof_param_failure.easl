@@ -2,9 +2,7 @@
 ; use (here, by the function itself; its caller holds it too).
 (defn make-counter [amount: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n amount)
-      n)))
+    (fn [] (+= n amount) n)))
 
 (defn my-hof [f: (Fn [] f32)]
   (let [f2 f]

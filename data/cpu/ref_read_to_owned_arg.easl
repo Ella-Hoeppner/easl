@@ -22,7 +22,8 @@
 (defn read-vec [@var @ref m: Mouse]: f32
   (sum2 m.pos))
 
-(defn read-whole-array [@ref xs: [4: f32] i: u32]: f32
+(defn read-whole-array [@ref xs: [4: f32]
+                        i: u32]: f32
   (twice (xs i)))
 
 (struct Bag
@@ -52,7 +53,8 @@
 
 @cpu
 (defn main []
-  (let [@var b (Bag (into-dynamic-array [1. 2.]) "bag")]
+  (let [@var b (Bag (into-dynamic-array [1. 2.])
+                    "bag")]
     (print (via-ref b))
     (print b.items)
     (print (via-mut-ref b))
@@ -65,7 +67,9 @@
   (let [i 2u]
     (print (bump-and-twice (gxs i)))
     (print gxs))
-  (let [@var m (Mouse 1.5 [1. 2. 3. 4.] (vec2f 1. 2.))]
+  (let [@var m (Mouse 1.5
+                      [1. 2. 3. 4.]
+                      (vec2f 1. 2.))]
     (print (read-field m))
     (print (read-element m))
     (print (read-vec m))

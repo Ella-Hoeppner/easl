@@ -5,7 +5,8 @@
 
 @audio
 (defn f []: f32
-  (= (buf (% (u32 (* (audio-time) (sample-rate))) 3u))
+  (= (buf (% (u32 (* (audio-time) (sample-rate)))
+             3u))
      (audio-time))
   0.)
 

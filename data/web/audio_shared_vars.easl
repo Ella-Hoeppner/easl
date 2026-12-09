@@ -2,20 +2,23 @@
 ; variables with the page both ways: the gain main sets reaches the audio
 ; thread, which echoes it back, and its sample counter reaches main.
 (var gain: f32)
+
 (var heard-gain: f32)
+
 (var samples: u32)
 
 (defn tone []: f32
   (+= samples 1u)
   (= heard-gain gain)
-  (* gain (sin (* 2764.6 (audio-time)))))
+  (* gain
+     (sin (* 2764.6 (audio-time)))))
 
 @cpu
 (defn main []
   (= gain 0.25)
   (start-audio tone)
-  (spawn-window
-    (fn []
-      (when (&& (> samples 1000u) (== heard-gain 0.25))
-        (print "audio thread saw the gain and ran")
-        (close-window)))))
+  (spawn-window (fn []
+                  (when (&& (> samples 1000u)
+                            (== heard-gain 0.25))
+                    (print "audio thread saw the gain and ran")
+                    (close-window)))))

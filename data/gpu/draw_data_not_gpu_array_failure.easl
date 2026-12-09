@@ -11,8 +11,9 @@
 
 @cpu
 (defn main []
-  (let [corners [(vec2f 0.) (vec2f 1.) (vec2f 2.)]]
-    (spawn-window
-      (fn []
-        (dispatch-render-shaders vert frag corners)
-        (dispatch-render-shaders vert frag private-corners)))))
+  (let [corners [(vec2f 0.)
+                 (vec2f 1.)
+                 (vec2f 2.)]]
+    (spawn-window (fn []
+                    (dispatch-render-shaders vert frag corners)
+                    (dispatch-render-shaders vert frag private-corners)))))

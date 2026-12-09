@@ -6,7 +6,8 @@
 ; stream runs (or would run) at, here the harness's 8 Hz.
 @audio
 (defn f []: f32
-  (+ (* 100. (- (audio-time) (audio-time)))
+  (+ (* 100.
+        (- (audio-time) (audio-time)))
      (/ 1. (sample-rate))))
 
 @cpu

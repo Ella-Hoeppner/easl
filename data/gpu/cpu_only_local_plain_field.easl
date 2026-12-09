@@ -6,24 +6,29 @@
   open: bool
   count: u32)
 
-@local (var builder: Builder (Builder (zeroed-array 0u) false 0u))
+@local
+(var builder: Builder
+     (Builder (zeroed-array 0u) false 0u))
 
 (defn start-building []
   (= builder.open true)
   (= builder.count 0u))
 
 (defn add [x: u32]
-  (= builder.items (push builder.items x))
+  (= builder.items
+     (push builder.items x))
   (+= builder.count 1u))
 
-@local (var history: [u32])
+@local
+(var history: [u32])
 
 (defn first-entry []: u32
   (history 0u))
 
 @cpu
 (defn main []
-  (= history (into-dynamic-array [3u]))
+  (= history
+     (into-dynamic-array [3u]))
   (print (first-entry))
   (start-building)
   (add 5u)

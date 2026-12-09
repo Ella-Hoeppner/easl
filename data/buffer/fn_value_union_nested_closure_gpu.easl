@@ -19,20 +19,29 @@
   weight: f32)
 
 (defn make-layer [i: u32]: Layer
-  (let [shaped (make-shaped (vec3f 1. 0. 0.) 10. (scaler (f32 (+ i 2u))))
+  (let [shaped (make-shaped (vec3f 1. 0. 0.)
+                            10.
+                            (scaler (f32 (+ i 2u))))
         flat (make-flat (f32 (* i 100u)))]
-    (Layer (if (== (% i 2u) 0u) shaped flat) (f32 (+ i 1u)))))
+    (Layer (if (== (% i 2u) 0u)
+             shaped
+             flat)
+           (f32 (+ i 1u)))))
 
 @storage-write
 (var out: [3: f32])
 
 @cpu
 (defn main []
-  (let [layers [(make-layer 0u) (make-layer 1u) (make-layer 2u)]]
+  (let [layers [(make-layer 0u)
+                (make-layer 1u)
+                (make-layer 2u)]]
     (dispatch-compute-shader
       (fn []
         (for [i 3u]
           (let [layer (layers i)]
-            (= (out i) (* layer.weight (layer.f (vec3f 1. 2. 3.)))))))
+            (= (out i)
+               (* layer.weight
+                  (layer.f (vec3f 1. 2. 3.)))))))
       (vec3u 1u))
     (print out)))

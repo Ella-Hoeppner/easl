@@ -4,5 +4,7 @@
 @cpu
 (defn main []: ()
   (let [@var total 1u]
-    (dispatch-compute-shader (fn [] (+= total 2u)) (vec3u 1u))
+    (dispatch-compute-shader
+      (fn [] (+= total 2u))
+      (vec3u 1u))
     (print total)))

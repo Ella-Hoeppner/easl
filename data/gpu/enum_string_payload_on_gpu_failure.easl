@@ -5,12 +5,14 @@
   (Named String))
 
 @local
-(var current: Item Item/Empty)
+(var current: Item
+     Item/Empty)
 
 (var out: u32)
 
 @compute
 (defn check []
-  (= out (match current
-           Item/Empty 1u
-           _ 0u)))
+  (= out
+     (match current
+       Item/Empty 1u
+       _ 0u)))

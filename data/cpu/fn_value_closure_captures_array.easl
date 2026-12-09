@@ -6,8 +6,11 @@
 ;
 ; acc starts at 10; layer 0 (double) makes it 30, layer 1 (increment) makes
 ; it 61.
-(defn double [x: f32]: f32 (* x 2.))
-(defn increment [x: f32]: f32 (+ x 1.))
+(defn double [x: f32]: f32
+  (* x 2.))
+
+(defn increment [x: f32]: f32
+  (+ x 1.))
 
 (defn merge [fns: [2: (Fn [f32] f32)]]: (Fn [f32] f32)
   (fn [x]

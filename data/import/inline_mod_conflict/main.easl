@@ -2,8 +2,8 @@
   x: f32)
 
 (mod m
-  (struct Foo
-    y: f32))
+     (struct Foo
+       y: f32))
 
 @fragment
 (defn f []: vec4f

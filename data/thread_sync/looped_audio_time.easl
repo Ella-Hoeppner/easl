@@ -3,7 +3,8 @@
 ; and wraps every 4 samples); a period that isn't positive gives 0. It has
 ; no WGSL form, so a helper calling it is never emitted to WGSL.
 (defn wobble []: f32
-  (+ (audio-time 0.5) (audio-time -1.)))
+  (+ (audio-time 0.5)
+     (audio-time -1.)))
 
 @cpu
 (defn main []

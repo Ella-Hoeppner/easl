@@ -1,9 +1,10 @@
-; Each frame's screen starts cleared: the first screen draw of a frame
-; replaces the previous frame's image, and later draws in the frame add to
-; it.
+;* Each frame's screen starts cleared: the first screen draw of a frame
+   replaces the previous frame's image, and later draws in the frame add to
+   it. *;
 
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @vertex
 (defn fullscreen [@{builtin vertex-index} i: u32]: vec4f
@@ -26,12 +27,13 @@
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (match frame
-        0u (dispatch-render-shaders fullscreen red 3u)
-        1u (do (dispatch-render-shaders fullscreen green 3u)
-               (set-blend BlendFactor/One BlendFactor/One BlendOperation/Add)
-               (dispatch-render-shaders fullscreen blue 3u))
-        _ (close-window))
-      (= frame (+ frame 1u)))))
+  (spawn-window (fn []
+                  (match frame
+                    0u (dispatch-render-shaders fullscreen red 3u)
+                    1u (do (dispatch-render-shaders fullscreen green 3u)
+                           (set-blend BlendFactor/One
+                                      BlendFactor/One
+                                      BlendOperation/Add)
+                           (dispatch-render-shaders fullscreen blue 3u))
+                    _ (close-window))
+                  (= frame (+ frame 1u)))))

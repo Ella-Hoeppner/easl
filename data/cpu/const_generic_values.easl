@@ -1,8 +1,11 @@
 ; A const generic is a `u32` value in its function's body: the size the
 ; function is instantiated at.
-(import lib "modules/const_generic_sizes.easl")
+(import lib
+        "modules/const_generic_sizes.easl")
 
-(def N: u32 9u)
+(def N: u32
+     9u)
+
 (defn (sum C: u32)
       [arr: [C: f32]]: f32
       (let [@var total 0.]
@@ -23,7 +26,8 @@
 
 (defn (scaled-size C: u32)
       [arr: [C: f32]]: f32
-      (let [scale (fn [x: f32]: f32 (* x (f32 C)))]
+      (let [scale (fn [x: f32]: f32
+                    (* x (f32 C)))]
         (scale 2.)))
 
 ; A local named like the generic hides it where it's bound.
@@ -40,7 +44,10 @@
 
 @fragment
 (defn frag []: vec4f
-  (vec4f (sum [1. 2. 3.]) (f32 (size-of [1. 2.])) (scaled-size [1.]) 1.))
+  (vec4f (sum [1. 2. 3.])
+         (f32 (size-of [1. 2.]))
+         (scaled-size [1.])
+         1.))
 
 @cpu
 (defn main []

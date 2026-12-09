@@ -3,11 +3,12 @@
 @cpu
 (defn main []
   (print "ready")
-  (spawn-window
-    (fn []
-      (when (key-just-down? "a") (print "a pressed"))
-      (when (mouse-just-down?)
-        (print (mouse-coords))
-        (print (window-resolution)))
-      (when (key-just-down? "q") (close-window))))
+  (spawn-window (fn []
+                  (when (key-just-down? "a")
+                    (print "a pressed"))
+                  (when (mouse-just-down?)
+                    (print (mouse-coords))
+                    (print (window-resolution)))
+                  (when (key-just-down? "q")
+                    (close-window))))
   (print "after window"))

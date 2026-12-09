@@ -2,14 +2,17 @@
 ; of what it captures, given back when the call returns, so a call can't
 ; also take a variable such a closure writes by reference (`count`,
 ; `total`), nor take two closures where one writes what the other uses.
-(defn peek-after [@ref x: u32 f: (Fn [] ())]: u32
+(defn peek-after [@ref x: u32
+                  f: (Fn [] ())]: u32
   (f)
   x)
 
-(defn bump-with [@var @ref x: u32 f: (Fn [] u32)]
+(defn bump-with [@var @ref x: u32
+                 f: (Fn [] u32)]
   (+= x (f)))
 
-(defn both [f: (Fn [] ()) g: (Fn [] ())]
+(defn both [f: (Fn [] ())
+            g: (Fn [] ())]
   (f)
   (g))
 
@@ -20,5 +23,7 @@
         @var total 0u]
     (peek-after count (fn [] (+= count 1u)))
     (bump-with total (fn [] total))
-    (both (fn [] (+= count 1u)) (fn [] (+= total count)))
-    (both (fn [] (+= total count)) (fn [] (+= count 1u)))))
+    (both (fn [] (+= count 1u))
+          (fn [] (+= total count)))
+    (both (fn [] (+= total count))
+          (fn [] (+= count 1u)))))

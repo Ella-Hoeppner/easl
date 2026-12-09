@@ -17,8 +17,10 @@
 (defn light [p: vec3f]: f32
   0.5)
 
-(defn apply-layer [layer: Layer p: vec3f]: vec3f
-  (* (layer.distortion p) (layer.weight p)))
+(defn apply-layer [layer: Layer
+                   p: vec3f]: vec3f
+  (* (layer.distortion p)
+     (layer.weight p)))
 
 (defn layer-for [second: bool]: Layer
   (let [@var layer (Layer stretch heavy)]
@@ -28,5 +30,7 @@
 
 @cpu
 (defn main []
-  (print (apply-layer (layer-for false) (vec3f 1. 2. 3.)))
-  (print (apply-layer (layer-for true) (vec3f 1. 2. 3.))))
+  (print (apply-layer (layer-for false)
+                      (vec3f 1. 2. 3.)))
+  (print (apply-layer (layer-for true)
+                      (vec3f 1. 2. 3.))))

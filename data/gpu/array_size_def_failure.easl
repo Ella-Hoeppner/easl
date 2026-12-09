@@ -5,13 +5,27 @@
 (defn twice [x: u32]: u32
   (* 2u x))
 
-(def called: u32 (twice 2u))
-(def fractional: f32 2.)
-(def from-float: u32 (u32 (.x (vec2f 2. 3.))))
-(def negative: i32 (- 1i 3i))
-(def by-zero: u32 (/ 4u (- 2u 2u)))
-(def unused-as-size: u32 (twice 3u))
-@local (var counter: u32 3u)
+(def called: u32
+     (twice 2u))
+
+(def fractional: f32
+     2.)
+
+(def from-float: u32
+     (u32 (.x (vec2f 2. 3.))))
+
+(def negative: i32
+     (- 1i 3i))
+
+(def by-zero: u32
+     (/ 4u (- 2u 2u)))
+
+(def unused-as-size: u32
+     (twice 3u))
+
+@local
+(var counter: u32
+     3u)
 
 @cpu
 (defn main []

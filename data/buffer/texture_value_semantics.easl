@@ -1,12 +1,14 @@
-; Texture values are handles to GPU textures, with value semantics:
-; assigning one shares the texture (no pixel copy), and rendering into a
-; texture another variable shares gives the rendered-into variable its own
-; copy first.
+;* Texture values are handles to GPU textures, with value semantics:
+   assigning one shares the texture (no pixel copy), and rendering into a
+   texture another variable shares gives the rendered-into variable its own
+   copy first. *;
 
 @handle
 (var a: (Texture2D f32))
+
 @handle
 (var b: (Texture2D f32))
+
 @handle
 (var c: (Texture2D f32))
 
@@ -20,22 +22,28 @@
     _ (vec4f -1. 3. 0. 1.)))
 
 @fragment
-(defn red []: vec4f (vec4f 1. 0. 0. 1.))
+(defn red []: vec4f
+  (vec4f 1. 0. 0. 1.))
 
 @fragment
-(defn green []: vec4f (vec4f 0. 1. 0. 1.))
+(defn green []: vec4f
+  (vec4f 0. 1. 0. 1.))
 
 @fragment
-(defn blue []: vec4f (vec4f 0. 0. 1. 1.))
+(defn blue []: vec4f
+  (vec4f 0. 0. 1. 1.))
 
 @compute
 (defn read-a-and-b []
-  (= (results 0u) (texture-load a (vec2u 0u) 0u))
-  (= (results 1u) (texture-load b (vec2u 0u) 0u)))
+  (= (results 0u)
+     (texture-load a (vec2u 0u) 0u))
+  (= (results 1u)
+     (texture-load b (vec2u 0u) 0u)))
 
 @compute
 (defn read-c []
-  (= (results 2u) (texture-load c (vec2u 0u) 0u)))
+  (= (results 2u)
+     (texture-load c (vec2u 0u) 0u)))
 
 @cpu
 (defn main []

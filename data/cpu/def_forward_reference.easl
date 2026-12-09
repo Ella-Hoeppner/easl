@@ -10,7 +10,8 @@
      25u)
 
 @local
-(var doubled: u32 (* segments 2u))
+(var doubled: u32
+     (* segments 2u))
 
 (def sizes: [2: u32]
      [segments max-length])

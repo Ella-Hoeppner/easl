@@ -4,11 +4,10 @@
 ; to a stored higher-order function, which advances in place.
 (defn make-counter [amount: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n amount)
-      n)))
+    (fn [] (+= n amount) n)))
 
-(defn inc [x: f32]: f32 (+ x 1.))
+(defn inc [x: f32]: f32
+  (+ x 1.))
 
 (defn twice [f: (Fn [f32] f32)
              x: f32]: f32
@@ -35,7 +34,8 @@
   (dispatch-compute-shader
     (fn []
       (let [hs [twice (fn [f x] (f x))]
-            fs [make-adder (fn [k] (fn [x] (* x k)))]
+            fs [make-adder
+                (fn [k] (fn [x] (* x k)))]
             cs [doubled once]
             cts [call-twice call-twice]
             @var c (make-counter 1.)]

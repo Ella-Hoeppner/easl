@@ -18,12 +18,15 @@
 (defn light [p: vec3f]: f32
   0.5)
 
-(defn apply-layer [layer: Layer p: vec3f]: vec3f
-  (* (layer.distortion p) (layer.weight p)))
+(defn apply-layer [layer: Layer
+                   p: vec3f]: vec3f
+  (* (layer.distortion p)
+     (layer.weight p)))
 
 @fragment
 (defn frag [@{builtin position} pos: vec4f]: @{location 0} vec4f
   (let [@var layer (Layer stretch heavy)]
     (when (> pos.x 10.)
       (= layer (Layer shift light)))
-    (vec4f (apply-layer layer pos.xyz) 1.)))
+    (vec4f (apply-layer layer pos.xyz)
+           1.)))

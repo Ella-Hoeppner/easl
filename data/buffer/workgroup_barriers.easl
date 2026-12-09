@@ -59,7 +59,8 @@
   (let [i (local-invocation-index)]
     (= (scratch i) (* i 10u))
     (storage-barrier)
-    (= (rotated i) (scratch (% (+ i 1u) 64u)))))
+    (= (rotated i)
+       (scratch (% (+ i 1u) 64u)))))
 
 @cpu
 (defn main []

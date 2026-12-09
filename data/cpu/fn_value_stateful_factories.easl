@@ -2,15 +2,12 @@
 ; calls.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 (defn make-doubler [start: f32]: (Fn [] f32)
   (let [@var v start]
-    (fn []
-      (*= v 2.)
-      v)))
+    (fn [] (*= v 2.) v)))
+
 @cpu
 (defn main []
   (let [fs [make-counter make-doubler]

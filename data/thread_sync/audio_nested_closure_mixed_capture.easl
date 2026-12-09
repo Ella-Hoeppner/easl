@@ -17,7 +17,8 @@
       (let [offset (* phase 2.)
             h (fn [x] (+ (g x) offset))
             h2 (fn [x] (+ (h x) phase))]
-        (* 0.1 (+ (apply-twice h phase) (h2 0.)))))))
+        (* 0.1
+           (+ (apply-twice h phase) (h2 0.)))))))
 
 @cpu
 (defn main []

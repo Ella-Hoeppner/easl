@@ -33,19 +33,25 @@
         (let [slice (subarray values (% i 3u) 5u)]
           (+= total (array-length slice))))
       (print total)))
-  (let [points ~[(Point (vec3f 1.) 1u) (Point (vec3f 2.) 2u) (Point (vec3f 3.) 3u)]]
+  (let [points ~[(Point (vec3f 1.) 1u)
+                 (Point (vec3f 2.) 2u)
+                 (Point (vec3f 3.) 3u)]]
     (print (.id ((subarray points 1u 3u) 1u)))
     (print (array-length (subarray points 1u 3u))))
   (let [nested ~[~[1. 2.] ~[3.] ~[4. 5. 6.]]
         @var inner (subarray nested 1u 3u)]
     (print inner)
-    (= (inner 0u) (push (inner 0u) 7.))
+    (= (inner 0u)
+       (push (inner 0u) 7.))
     (print inner)
     (print nested))
-  (let [packets ~[(Packet 1u ~[1.]) (Packet 2u ~[2. 3.]) (Packet 3u ~[4.])]
+  (let [packets ~[(Packet 1u ~[1.])
+                  (Packet 2u ~[2. 3.])
+                  (Packet 3u ~[4.])]
         @var slice (subarray packets 1u 2u)]
     (print (.samples (slice 0u)))
-    (= (.samples (slice 0u)) (push (.samples (slice 0u)) 9.))
+    (= (.samples (slice 0u))
+       (push (.samples (slice 0u)) 9.))
     (print (.samples (slice 0u)))
     (print (.samples (packets 1u))))
   (let [zeros: [u32] (zeroed-array 5u)]

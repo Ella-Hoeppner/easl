@@ -11,18 +11,21 @@
 @local
 (var held: [2: vec2f])
 
-(defn (nudge C: u32) [@var @ref points: [C: vec2f]]
-  (dispatch-compute-shader
-    (fn []
-      (let [i (.x (global-invocation-id))]
-        (+= (points i) (vec2f 1. 2.))))
-    (vec3u C 1u 1u)))
+(defn (nudge C: u32)
+      [@var @ref points: [C: vec2f]]
+      (dispatch-compute-shader
+        (fn []
+          (let [i (.x (global-invocation-id))]
+            (+= (points i) (vec2f 1. 2.))))
+        (vec3u C 1u 1u)))
 
-(defn (forward C: u32) [@var @ref points: [C: vec2f]]
-  (nudge points))
+(defn (forward C: u32)
+      [@var @ref points: [C: vec2f]]
+      (nudge points))
 
-(defn (forward-twice C: u32) [@var @ref points: [C: vec2f]]
-  (forward points))
+(defn (forward-twice C: u32)
+      [@var @ref points: [C: vec2f]]
+      (forward points))
 
 (defn nudge-state [@var @ref state: State]
   (dispatch-compute-shader
@@ -51,7 +54,8 @@
 (defn main []
   (let [@var points [(vec2f 0.) (vec2f 1.)]
         @var state (State [(vec2f 0.) (vec2f 0.)] 0u)
-        @var rows [[(vec2f 0.) (vec2f 0.)] [(vec2f 3.) (vec2f 3.)]]]
+        @var rows [[(vec2f 0.) (vec2f 0.)]
+                   [(vec2f 3.) (vec2f 3.)]]]
     ; A local of `main`, directly and through two functions passing it on.
     (print "local")
     (nudge points)

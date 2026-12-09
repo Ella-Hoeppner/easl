@@ -1,6 +1,8 @@
 ; Two different stateful closure definitions stored through a generic
 ; function (a union), each advancing on every sample on the audio thread.
-(defn (pair U) [a: U b: U]: [2: U] [a b])
+(defn (pair U)
+      [a: U b: U]: [2: U]
+      [a b])
 
 (defn create-counter [increment: f32]: (Fn [] f32)
   (let [@var phase 0.]
@@ -11,9 +13,7 @@
 
 (defn create-decay []: (Fn [] f32)
   (let [@var level 1.]
-    (fn []
-      (*= level 0.5)
-      level)))
+    (fn [] (*= level 0.5) level)))
 
 (defn mix [voices: [2: (Fn [] f32)]]: (Fn [] f32)
   (fn []
@@ -22,5 +22,6 @@
 
 @cpu
 (defn main []
-  (start-audio (mix (pair (create-counter 0.25) (create-decay))))
+  (start-audio (mix (pair (create-counter 0.25)
+                          (create-decay))))
   (spawn-window (fn [] ())))

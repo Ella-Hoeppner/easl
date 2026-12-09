@@ -1,8 +1,8 @@
-; A small Wavefront OBJ reader, working over the text's codepoints: it keeps
-; `v` positions and `f` faces, fanning polygons into triangles, and gives
-; every vertex a smooth normal. Other lines are skipped. A face's corners can
-; be `1`, `1/2`, `1/2/3`, or `1//3` (only the position index is used), and
-; negative indices count back from the latest vertex.
+;* A small Wavefront OBJ reader, working over the text's codepoints: it keeps
+   `v` positions and `f` faces, fanning polygons into triangles, and gives
+   every vertex a smooth normal. Other lines are skipped. A face's corners can
+   be `1`, `1/2`, `1/2/3`, or `1//3` (only the position index is used), and
+   negative indices count back from the latest vertex. *;
 
 (struct Mesh
   positions: [vec3f]
@@ -15,22 +15,48 @@
   normal: vec3f)
 
 ; The character codes this reader looks for.
-(def SPACE: u32 32u)
-(def TAB: u32 9u)
-(def NEWLINE: u32 10u)
-(def RETURN: u32 13u)
-(def PLUS: u32 43u)
-(def MINUS: u32 45u)
-(def DOT: u32 46u)
-(def ZERO: u32 48u)
-(def NINE: u32 57u)
-(def UPPER-E: u32 69u)
-(def LOWER-E: u32 101u)
-(def LOWER-F: u32 102u)
-(def LOWER-V: u32 118u)
+(def SPACE: u32
+     32u)
+
+(def TAB: u32
+     9u)
+
+(def NEWLINE: u32
+     10u)
+
+(def RETURN: u32
+     13u)
+
+(def PLUS: u32
+     43u)
+
+(def MINUS: u32
+     45u)
+
+(def DOT: u32
+     46u)
+
+(def ZERO: u32
+     48u)
+
+(def NINE: u32
+     57u)
+
+(def UPPER-E: u32
+     69u)
+
+(def LOWER-E: u32
+     101u)
+
+(def LOWER-F: u32
+     102u)
+
+(def LOWER-V: u32
+     118u)
 
 ; The codepoint at `at`, or 0 past the end of the text.
-(defn code-at [@ref text: [u32] at: u32]: u32
+(defn code-at [@ref text: [u32]
+               at: u32]: u32
   (if (< at (array-length text))
     (text at)
     0u))
@@ -43,35 +69,46 @@
 
 ; The end of a line, or of the text.
 (defn line-end? [c: u32]: bool
-  (|| (== c NEWLINE) (|| (== c RETURN) (== c 0u))))
+  (|| (== c NEWLINE)
+      (|| (== c RETURN) (== c 0u))))
 
-(defn skip-spaces [@ref text: [u32] @var @ref at: u32]
+(defn skip-spaces [@ref text: [u32]
+                   @var @ref at: u32]
   (while (space? (code-at text at))
     (+= at 1u)))
 
-(defn skip-line [@ref text: [u32] @var @ref at: u32]
-  (while (&& (< at (array-length text)) (!= (text at) NEWLINE))
+(defn skip-line [@ref text: [u32]
+                 @var @ref at: u32]
+  (while (&& (< at (array-length text))
+             (!= (text at) NEWLINE))
     (+= at 1u))
   (+= at 1u))
 
 ; Reads optional `-`/`+`, returning the sign.
-(defn read-sign [@ref text: [u32] @var @ref at: u32]: f32
+(defn read-sign [@ref text: [u32]
+                 @var @ref at: u32]: f32
   (let [c (code-at text at)]
     (when (|| (== c MINUS) (== c PLUS))
       (+= at 1u))
-    (if (== c MINUS) -1. 1.)))
+    (if (== c MINUS)
+      -1.
+      1.)))
 
-(defn read-digits [@ref text: [u32] @var @ref at: u32]: f32
+(defn read-digits [@ref text: [u32]
+                   @var @ref at: u32]: f32
   (let [@var value 0.
         @var c (code-at text at)]
     (while (digit? c)
-      (= value (+ (* value 10.) (f32 (- c ZERO))))
+      (= value
+         (+ (* value 10.)
+            (f32 (- c ZERO))))
       (+= at 1u)
       (= c (code-at text at)))
     value))
 
 ; Reads a number like `12`, `-0.5`, `.25`, or `1.5e-3`.
-(defn read-f32 [@ref text: [u32] @var @ref at: u32]: f32
+(defn read-f32 [@ref text: [u32]
+                @var @ref at: u32]: f32
   (skip-spaces text at)
   (let [polarity (read-sign text at)
         @var value (read-digits text at)]
@@ -79,18 +116,24 @@
       (+= at 1u)
       (let [start at
             fraction (read-digits text at)]
-        (+= value (/ fraction (pow 10. (f32 (- at start)))))))
+        (+= value
+            (/ fraction
+               (pow 10. (f32 (- at start)))))))
     (let [c (code-at text at)]
       (when (|| (== c LOWER-E) (== c UPPER-E))
         (+= at 1u)
         (let [exponent-sign (read-sign text at)
               exponent (read-digits text at)]
-          (*= value (pow 10. (* exponent-sign exponent))))))
+          (*= value
+              (pow 10.
+                   (* exponent-sign exponent))))))
     (* polarity value)))
 
 ; Reads a face corner, skipping anything after its position index, and gives
 ; the position's index into a mesh of `count` positions.
-(defn read-corner [@ref text: [u32] @var @ref at: u32 count: u32]: u32
+(defn read-corner [@ref text: [u32]
+                   @var @ref at: u32
+                   count: u32]: u32
   (let [polarity (read-sign text at)
         index (u32 (read-digits text at))]
     (while (let [c (code-at text at)]
@@ -101,22 +144,32 @@
       (- index 1u))))
 
 ; Whether a face line has another corner at `at`, moving past any spaces.
-(defn more-corners? [@ref text: [u32] @var @ref at: u32]: bool
+(defn more-corners? [@ref text: [u32]
+                     @var @ref at: u32]: bool
   (skip-spaces text at)
   (! (line-end? (code-at text at))))
 
 ; Sets the next of `items`' first `count` elements, doubling the array when
 ; it's full. `push` copies the array, which is slow for a whole mesh.
-(defn (append T) [@var @ref items: [T] @var @ref count: u32 item: T]
-  (when (>= count (array-length items))
-    (= items (concat items (zeroed-array (array-length items)))))
-  (= (items count) item)
-  (+= count 1u))
+(defn (append T)
+      [@var @ref items: [T]
+       @var @ref count: u32
+       item: T]
+      (when (>= count (array-length items))
+        (= items
+           (concat items
+                   (zeroed-array (array-length items)))))
+      (= (items count) item)
+      (+= count 1u))
 
 ; The area-weighted normals of `indices`' triangles, summed at each vertex.
-(defn smooth-normals [positions: [vec3f] indices: [u32]]: [vec3f]
+(defn smooth-normals [positions: [vec3f]
+                      indices: [u32]]: [vec3f]
   (let [@var normals: [vec3f] (zeroed-array (array-length positions))]
-    (for [i 0u (< i (array-length indices)) (+= i 3u)]
+    (for [i
+          0u
+          (< i (array-length indices))
+          (+= i 3u)]
       (let [a (indices i)
             b (indices (+ i 1u))
             c (indices (+ i 2u))
@@ -125,9 +178,13 @@
         (+= (normals a) normal)
         (+= (normals b) normal)
         (+= (normals c) normal)))
-    (for [i 0u (< i (array-length normals)) (+= i 1u)]
+    (for [i
+          0u
+          (< i (array-length normals))
+          (+= i 1u)]
       (when (> (length (normals i)) 0.)
-        (= (normals i) (normalize (normals i)))))
+        (= (normals i)
+           (normalize (normals i)))))
     normals))
 
 (defn parse-obj [source: String]: Mesh
@@ -141,19 +198,24 @@
       (skip-spaces text at)
       (let [keyword (code-at text at)
             next (code-at text (+ at 1u))]
-        (if (&& (== keyword LOWER-V) (space? next))
+        (if (&& (== keyword LOWER-V)
+                (space? next))
           (do (+= at 1u)
               (let [x (read-f32 text at)
                     y (read-f32 text at)
                     z (read-f32 text at)]
-                (append positions position-count (vec3f x y z))))
-          (when (&& (== keyword LOWER-F) (space? next))
+                (append positions
+                        position-count
+                        (vec3f x y z))))
+          (when (&& (== keyword LOWER-F)
+                    (space? next))
             (+= at 1u)
             (skip-spaces text at)
             (let [first (read-corner text at position-count)
                   @var previous first]
               (skip-spaces text at)
-              (= previous (read-corner text at position-count))
+              (= previous
+                 (read-corner text at position-count))
               (while (more-corners? text at)
                 (let [corner (read-corner text at position-count)]
                   (append indices index-count first)
@@ -168,8 +230,12 @@
             mesh-indices))))
 
 (defn mesh-vertices [mesh: Mesh]: [Vertex]
-  (let [@var vertices: [Vertex]
-             (zeroed-array (array-length mesh.positions))]
-    (for [i 0u (< i (array-length vertices)) (+= i 1u)]
-      (= (vertices i) (Vertex (mesh.positions i) (mesh.normals i))))
+  (let [@var vertices: [Vertex] (zeroed-array (array-length mesh.positions))]
+    (for [i
+          0u
+          (< i (array-length vertices))
+          (+= i 1u)]
+      (= (vertices i)
+         (Vertex (mesh.positions i)
+                 (mesh.normals i))))
     vertices))

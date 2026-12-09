@@ -14,7 +14,9 @@
   (match e
     Event/Idle 0.
     (Event/Hit id hard dir) (+ (f32 id)
-                               (if hard 10. 0.)
+                               (if hard
+                                 10.
+                                 0.)
                                dir.z)
     (Event/Move by speed) (* (+ by.x by.y) speed)))
 
@@ -23,8 +25,10 @@
 (defn run []
   (for [i 3u]
     (= (out i) (weight (events i))))
-  (= (events 0u) (Event/Move (vec2f 1. 2.) 4.))
-  (= (events 2u) (Event/Hit 9u false (vec3f 0. 0. 0.5))))
+  (= (events 0u)
+     (Event/Move (vec2f 1. 2.) 4.))
+  (= (events 2u)
+     (Event/Hit 9u false (vec3f 0. 0. 0.5))))
 
 @cpu
 (defn main []
@@ -32,9 +36,8 @@
      [Event/Idle
       (Event/Hit 3u true (vec3f 0. 0. 0.25))
       (Event/Move (vec2f 0.5 1.5) 2.)])
-  (spawn-window
-    (fn []
-      (dispatch-compute-shader run (vec3u 1u))
-      (print out)
-      (print events)
-      (close-window))))
+  (spawn-window (fn []
+                  (dispatch-compute-shader run (vec3u 1u))
+                  (print out)
+                  (print events)
+                  (close-window))))

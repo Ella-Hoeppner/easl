@@ -14,11 +14,11 @@
 
 (defn (merge-layers C: u32)
       [layers: [C: (Fn [f32] f32)]]: (Fn [f32] f32)
-  (fn [x]
-    (let [@var acc x]
-      (for [i (array-length layers)]
-        (= acc ((layers i) acc)))
-      acc)))
+      (fn [x]
+        (let [@var acc x]
+          (for [i (array-length layers)]
+            (= acc ((layers i) acc)))
+          acc)))
 
 (defn f []: f32
   (let [a (scale-layer 1.)

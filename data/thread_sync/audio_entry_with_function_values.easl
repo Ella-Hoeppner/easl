@@ -8,7 +8,8 @@
 (defn scale [k: f32]: Layer
   (Layer (fn [x] (* x k))))
 
-(defn quiet []: f32 0.25)
+(defn quiet []: f32
+  0.25)
 
 @cpu
 (defn main []

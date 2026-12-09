@@ -4,7 +4,8 @@
 ; names. A run stopping with the error the run before it reported doesn't
 ; report it again; a different error is reported.
 @local
-(var played: u32 0u)
+(var played: u32
+     0u)
 
 (defn steps []: f32
   (let [levels [0.25 0.5 0.75]]
@@ -16,13 +17,13 @@
     (levels (+ played 2u))))
 
 @local
-(var frames: u32 0u)
+(var frames: u32
+     0u)
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (= frames (+ frames 1u))
-      (if (< frames 4u)
-        (start-audio steps)
-        (start-audio other)))))
+  (spawn-window (fn []
+                  (= frames (+ frames 1u))
+                  (if (< frames 4u)
+                    (start-audio steps)
+                    (start-audio other)))))

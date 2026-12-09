@@ -1,5 +1,6 @@
 ; A String constant is CPU-only, so it's left out of WGSL.
-(def greeting: String "hi")
+(def greeting: String
+     "hi")
 
 @cpu
 (defn main []

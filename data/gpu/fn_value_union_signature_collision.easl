@@ -22,6 +22,9 @@
 @{workgroup-size 1}
 (defn main []
   (let [scale (fn [p] (combine (* p 2.)))
-        shift (fn [p] (combine (+ p (vec3f 1.))))
+        shift (fn [p]
+                (combine (+ p (vec3f 1.))))
         merged (apply-layers [scale shift])]
-    (= (outp 0u) (+ (merged (vec3f 1.)) (scale (vec3f 3.))))))
+    (= (outp 0u)
+       (+ (merged (vec3f 1.))
+          (scale (vec3f 3.))))))

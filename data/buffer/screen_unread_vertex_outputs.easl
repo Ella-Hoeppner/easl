@@ -27,14 +27,14 @@
   (vec4f 0. 1. 0. 1.))
 
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (match frame
-        0u (dispatch-render-shaders triangle position-only 3u)
-        1u (dispatch-render-shaders triangle no-inputs 3u)
-        _ (close-window))
-      (= frame (+ frame 1u)))))
+  (spawn-window (fn []
+                  (match frame
+                    0u (dispatch-render-shaders triangle position-only 3u)
+                    1u (dispatch-render-shaders triangle no-inputs 3u)
+                    _ (close-window))
+                  (= frame (+ frame 1u)))))

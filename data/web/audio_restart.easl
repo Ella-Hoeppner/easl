@@ -3,10 +3,12 @@
 ; of each different error once: `steps` fails every run, then `other` does,
 ; differently.
 @local
-(var played: u32 0u)
+(var played: u32
+     0u)
 
 @local
-(var two: u32 2u)
+(var two: u32
+     2u)
 
 (defn steps []: f32
   (+= played 1u)
@@ -19,11 +21,10 @@
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (if (< (window-time) 1.)
-        (start-audio steps)
-        (start-audio other))
-      (when (> (window-time) 2.)
-        (print "done")
-        (close-window)))))
+  (spawn-window (fn []
+                  (if (< (window-time) 1.)
+                    (start-audio steps)
+                    (start-audio other))
+                  (when (> (window-time) 2.)
+                    (print "done")
+                    (close-window)))))

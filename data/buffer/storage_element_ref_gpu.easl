@@ -33,7 +33,8 @@
 @cpu
 (defn main []
   (= weights [1. 2. 3. 4.])
-  (= pairs [(Pair 1. 2.) (Pair 10. 20.)])
+  (= pairs
+     [(Pair 1. 2.) (Pair 10. 20.)])
   (dispatch-compute-shader work (vec3u 1u))
   (print out)
   (print (sum-pair (pairs 1u))))

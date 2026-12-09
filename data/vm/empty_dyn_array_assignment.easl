@@ -13,4 +13,5 @@
   (= samples ~[1. 2. 3.])
   (= samples ~[])
   (= undo-ranges ~[(vec2u 1u 2u)])
-  (+ (f32 (array-length samples)) (f32 (array-length undo-ranges))))
+  (+ (f32 (array-length samples))
+     (f32 (array-length undo-ranges))))

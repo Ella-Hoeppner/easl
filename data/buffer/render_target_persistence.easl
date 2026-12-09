@@ -13,7 +13,8 @@
 @storage-write
 (var seen: vec4f)
 
-(defn fullscreen-at [i: u32 z: f32]: vec4f
+(defn fullscreen-at [i: u32
+                     z: f32]: vec4f
   (match i
     0u (vec4f -1. -1. z 1.)
     1u (vec4f 3. -1. z 1.)
@@ -37,22 +38,27 @@
 
 @compute
 (defn read-canvas []
-  (= seen (texture-load canvas (vec2u 1u) 0u)))
+  (= seen
+     (texture-load canvas (vec2u 1u) 0u)))
 
 @compute
 (defn read-layered []
-  (= seen (texture-load layered (vec2u 1u) 0u)))
+  (= seen
+     (texture-load layered (vec2u 1u) 0u)))
 
 @cpu
 (defn main []
-  (= canvas (blank-texture (vec2u 2u)))
+  (= canvas
+     (blank-texture (vec2u 2u)))
   (set-render-target canvas)
   (dispatch-render-shaders near red 3u)
   (dispatch-compute-shader read-canvas (vec3u 1u))
   (print seen)
   ; added to the red, not drawn over a cleared texture (alpha adds too:
   ; textures hold floats)
-  (set-blend BlendFactor/One BlendFactor/One BlendOperation/Add)
+  (set-blend BlendFactor/One
+             BlendFactor/One
+             BlendOperation/Add)
   (dispatch-render-shaders near green 3u)
   (dispatch-compute-shader read-canvas (vec3u 1u))
   (print seen)
@@ -60,7 +66,8 @@
   (dispatch-compute-shader read-canvas (vec3u 1u))
   (print seen)
   (reset-render-settings)
-  (= layered (blank-texture (vec2u 2u)))
+  (= layered
+     (blank-texture (vec2u 2u)))
   (set-render-target layered)
   (set-depth-test DepthTest/Less)
   (dispatch-render-shaders near red 3u)

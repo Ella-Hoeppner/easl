@@ -3,18 +3,16 @@
 ; then a closure local lent to it) advances in place.
 (defn make-counter [amount: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n amount)
-      n)))
+    (fn [] (+= n amount) n)))
+
 (defn make-doubler [start: f32]: (Fn [] f32)
   (let [@var v start]
-    (fn []
-      (*= v 2.)
-      v)))
+    (fn [] (*= v 2.) v)))
 
 @cpu
 (defn main []
-  (let [@var cs [(make-counter 1.) (make-doubler 1.)]
+  (let [@var cs [(make-counter 1.)
+                 (make-doubler 1.)]
         c (make-counter 10.)
         call-twice (fn [g] (g) (g))]
     (print (call-twice (cs 0u)))

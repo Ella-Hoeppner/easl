@@ -4,7 +4,8 @@
   distortion: (Fn [vec3f] vec3f))
 
 (defn shift-layer [amount: f32]: Layer
-  (Layer (fn [pos] (+ pos (vec3f amount 0. 0.)))))
+  (Layer (fn [pos]
+           (+ pos (vec3f amount 0. 0.)))))
 
 (defn scale-layer [amount: f32]: Layer
   (Layer (fn [pos] (* pos amount))))

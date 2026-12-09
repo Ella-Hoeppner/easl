@@ -5,12 +5,15 @@
   path: [u32]
   version: u32)
 
-(defn peek [bufs: [Buf] k: u32]: u32
+(defn peek [bufs: [Buf]
+            k: u32]: u32
   (let [b (bufs k)]
     b.version))
 
 (defn f []: u32
-  (let [bufs (into-dynamic-array [(Buf (into-dynamic-array [1u 2u 3u]) 1u)])
+  (let [bufs (into-dynamic-array
+               [(Buf (into-dynamic-array [1u 2u 3u])
+                     1u)])
         @var total 0u]
     (for [i 1000u]
       (+= total (peek bufs 0u)))

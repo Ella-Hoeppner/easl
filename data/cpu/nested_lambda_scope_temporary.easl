@@ -3,7 +3,9 @@
 ; lambda's parameter and an enclosing one — to another higher-order function.
 ; That inner lambda's scope is built as a temporary for the specialization's
 ; scope parameter, which the effect analysis must accept before it's bound.
-(defn (map T U C: u32)
+(defn (map T
+           U
+           C: u32)
       [arr: [C: T]
        f: (Fn [T] U)]: [C: U]
       (let [@var new-arr (zeroed-array)]
@@ -22,7 +24,8 @@
 (defn build [i: f32]: [2: Layer]
   (map [1. 2.]
        (fn [p]
-         (Layer (make-layer p (fn [x] (* x (* p i)))) 1.))))
+         (Layer (make-layer p (fn [x] (* x (* p i))))
+                1.))))
 
 @cpu
 (defn main []

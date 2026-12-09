@@ -12,7 +12,8 @@
 (def wide: vec3u
      (vec3u 16u 2u 1u))
 
-(defn compute-foreach-n [n: u32 f: (Fn [u32] ())]
+(defn compute-foreach-n [n: u32
+                         f: (Fn [u32] ())]
   (dispatch-compute-shader
     (fn []
       (let [i (.x (global-invocation-id))]
@@ -36,19 +37,27 @@
 
 @cpu
 (defn main []
-  (compute-foreach-n 200u
-                     (fn [i]
-                       (= (doubled i) (* i 2u))
-                       (= (locals i) (.x (local-invocation-id)))))
+  (compute-foreach-n
+    200u
+    (fn [i]
+      (= (doubled i) (* i 2u))
+      (= (locals i)
+         (.x (local-invocation-id)))))
   (print (doubled 199u))
   ; local invocation ids run 0-63 within each workgroup of 64
   (print (locals 63u))
   (print (locals 64u))
   (print (locals 199u))
   ; one function dispatched at two sizes
-  (dispatch-compute-shader fill-a (vec3u 1u) (vec3u 8u 8u 1u))
+  (dispatch-compute-shader
+    fill-a
+    (vec3u 1u)
+    (vec3u 8u 8u 1u))
   (print (volumes 0u))
-  (dispatch-compute-shader fill-a (vec3u 1u) (vec3u 4u 1u 1u))
+  (dispatch-compute-shader
+    fill-a
+    (vec3u 1u)
+    (vec3u 4u 1u 1u))
   (print (volumes 0u))
   (dispatch-compute-shader fill-b (vec3u 1u) wide)
   (print (volumes 1u))

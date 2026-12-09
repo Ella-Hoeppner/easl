@@ -2,6 +2,7 @@
 ; an array: the two variants have distinct scope payloads.
 (defn adder [n: f32]: (Fn [f32] f32)
   (fn [x] (+ x n)))
+
 (defn multiplier [n: f32]: (Fn [f32] f32)
   (fn [x] (* x n)))
 

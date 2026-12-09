@@ -9,7 +9,8 @@
 @cpu
 (defn main []
   (start-audio (fn [] (level)))
-  (spawn-window
-    (fn []
-      (dispatch-compute-shader (fn [] (= seen (level))) (vec3u 1u))
-      (print seen))))
+  (spawn-window (fn []
+                  (dispatch-compute-shader
+                    (fn [] (= seen (level)))
+                    (vec3u 1u))
+                  (print seen))))

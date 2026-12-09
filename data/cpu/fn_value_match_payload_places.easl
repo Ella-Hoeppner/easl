@@ -3,15 +3,11 @@
 ; of two kinds).
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 (defn make-doubler [start: f32]: (Fn [] f32)
   (let [@var v start]
-    (fn []
-      (*= v 2.)
-      v)))
+    (fn [] (*= v 2.) v)))
 
 @unpack
 (enum Voice
@@ -22,13 +18,15 @@
   (match v
     (Playing f) (f)
     Silent 0.))
+
 (struct Synth
   voice: Voice)
 
 @cpu
 (defn main []
   (let [@var s (Synth (Playing (make-counter 1.)))
-        @var vs [(Playing (make-counter 1.)) (Playing (make-doubler 10.))]]
+        @var vs [(Playing (make-counter 1.))
+                 (Playing (make-doubler 10.))]]
     (match s.voice
       (Playing f) (print (f))
       Silent ())

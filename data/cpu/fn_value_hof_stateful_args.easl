@@ -4,15 +4,12 @@
 ; closes over nothing observable.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 (defn make-doubler [start: f32]: (Fn [] f32)
   (let [@var v start]
-    (fn []
-      (*= v 2.)
-      v)))
+    (fn [] (*= v 2.) v)))
+
 (defn call-twice [g: (Fn [] f32)]: f32
   (g)
   (g))
@@ -24,7 +21,8 @@
 (defn main []
   (let [hs [call-twice call-once]
         c (make-counter 1.)
-        @var cs [(make-counter 10.) (make-doubler 1.)]]
+        @var cs [(make-counter 10.)
+                 (make-doubler 1.)]]
     (print ((hs 0u) c))
     (print (c))
     (print ((hs 1u) c))

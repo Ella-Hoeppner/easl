@@ -8,11 +8,11 @@
 
 (defn (sum-gen C: u32)
       [gen: (Fn [] [C: P])]: f32
-  (let [arr (gen)
-        @var total 0.]
-    (for [i (array-length arr)]
-      (+= total (.v (arr i))))
-    total))
+      (let [arr (gen)
+            @var total 0.]
+        (for [i (array-length arr)]
+          (+= total (.v (arr i))))
+        total))
 
 @cpu
 (defn main []

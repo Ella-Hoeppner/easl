@@ -1,8 +1,8 @@
-; A call marks a global CPU-written only where a write actually happens.
-; `setup` writes `things` on the CPU (through `reset`), then the GPU updates
-; it three times; those GPU writes must survive `setup` returning. The
-; second call to `reset` doesn't write at all, and must not discard the
-; GPU's later writes either.
+;* A call marks a global CPU-written only where a write actually happens.
+   `setup` writes `things` on the CPU (through `reset`), then the GPU updates
+   it three times; those GPU writes must survive `setup` returning. The
+   second call to `reset` doesn't write at all, and must not discard the
+   GPU's later writes either. *;
 
 (struct Thing
   pos: vec3f
@@ -21,7 +21,8 @@
 @compute
 (defn advance []
   (= (things 0u)
-     (Thing (+ (.pos (things 0u)) (vec3f 1.)) (+ (.n (things 0u)) 1u))))
+     (Thing (+ (.pos (things 0u)) (vec3f 1.))
+            (+ (.n (things 0u)) 1u))))
 
 @compute
 (defn read-one []

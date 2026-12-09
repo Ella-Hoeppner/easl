@@ -2,15 +2,11 @@
 ; advances it in place, as calling a `let`-bound closure does.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 (defn make-doubler [start: f32]: (Fn [] f32)
   (let [@var v start]
-    (fn []
-      (*= v 2.)
-      v)))
+    (fn [] (*= v 2.) v)))
 
 @unpack
 (enum Voice
@@ -21,6 +17,7 @@
   (match v
     (Playing f) (f)
     Silent 0.))
+
 @cpu
 (defn main []
   (let [v (Playing (make-counter 1.))]

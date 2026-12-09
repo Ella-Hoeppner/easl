@@ -11,7 +11,8 @@
 (defn doubled [x: f32]: f32
   (* 2. x))
 
-(def two: f32 (doubled 1.))
+(def two: f32
+     (doubled 1.))
 
 (defn run-each [n: u32
                 f: (Fn [u32] ())]

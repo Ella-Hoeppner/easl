@@ -18,7 +18,8 @@
 (defn nested [@ref m: Mouse]: f32
   (twice (twice m.yaw)))
 
-(defn through-chain [@ref ms: [2: Mouse] i: u32]: f32
+(defn through-chain [@ref ms: [2: Mouse]
+                     i: u32]: f32
   (twice (mouse-yaw (ms i))))
 
 (defn mutate-then-read [@var @ref m: Mouse]: f32
@@ -39,7 +40,9 @@
 
 @cpu
 (defn main []
-  (let [@var m (Mouse 1.5 [1. 2. 3. 4.] (vec2f 1. 2.))
+  (let [@var m (Mouse 1.5
+                      [1. 2. 3. 4.]
+                      (vec2f 1. 2.))
         ms [m m]]
     (print (whole m))
     (print (nested m))

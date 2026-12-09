@@ -6,13 +6,21 @@
   scale: f32)
 
 (var reads-global: [[u32]])
+
 (var writes-global: [[u32]])
+
 (var immutable-ref: [[u32]])
+
 (var transitive: [[u32]])
+
 (var whole-length: [u32])
+
 (var closure-arg: [[u32]])
+
 (var settings: Settings)
+
 (var drawn: [[u32]])
+
 (var out: [4: u32])
 
 ; A mutable reference, read through the global.
@@ -44,7 +52,8 @@
   (array-length whole-length))
 
 ; A closure argument using the global, run while the reference is held.
-(defn with-row [@var @ref row: [u32] f: (Fn [] ())]
+(defn with-row [@var @ref row: [u32]
+                f: (Fn [] ())]
   (= (row 0u) 5u)
   (f))
 
@@ -55,9 +64,12 @@
 
 ; The sequencer's shape: a GPU closure reads the reference, and the
 ; function writes the global directly.
-(defn draw-row [@var @ref row: [u32] y: u32]
+(defn draw-row [@var @ref row: [u32]
+                y: u32]
   (= ((drawn y) 0u) 1u)
-  (dispatch-compute-shader (fn [] (= (out 0u) (row 0u))) (vec3u 1u)))
+  (dispatch-compute-shader
+    (fn [] (= (out 0u) (row 0u)))
+    (vec3u 1u)))
 
 @cpu
 (defn main []
@@ -66,6 +78,7 @@
   (print (read-while-writing (immutable-ref 0u)))
   (print (write-then-peek (transitive 0u)))
   (print (grow whole-length))
-  (with-row (closure-arg 0u) (fn [] (print closure-arg)))
+  (with-row (closure-arg 0u)
+            (fn [] (print closure-arg)))
   (print (bump-count settings.count))
   (draw-row (drawn 0u) 0u))

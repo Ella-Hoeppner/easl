@@ -28,4 +28,5 @@
   (= (out 0u) (from-let))
   (= (out 1u) (from-param 4.))
   (= (out 2u) (from-lambda 5.))
-  (= (out 3u) (from-payload (Some 6.))))
+  (= (out 3u)
+     (from-payload (Some 6.))))

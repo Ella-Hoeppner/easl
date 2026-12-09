@@ -13,11 +13,11 @@
 
 (defn (combine C: u32)
       [fns: [C: (Fn [f32] f32)]]: (Fn [f32] f32)
-  (fn [x]
-    (let [@var acc x]
-      (for [i (array-length fns)]
-        (= acc ((fns i) acc)))
-      acc)))
+      (fn [x]
+        (let [@var acc x]
+          (for [i (array-length fns)]
+            (= acc ((fns i) acc)))
+          acc)))
 
 ; The unused unsized overload — never called, but its mere presence triggers
 ; overload separation over the `[(Fn ...)]` parameter shape.

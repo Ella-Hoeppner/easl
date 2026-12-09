@@ -17,5 +17,4 @@
 @cpu
 (defn main []
   (start-audio (sequencer [60u 64u 67u]))
-  (spawn-window (fn []
-                  (send-midi-cc 7u 1. 9u))))
+  (spawn-window (fn [] (send-midi-cc 7u 1. 9u))))

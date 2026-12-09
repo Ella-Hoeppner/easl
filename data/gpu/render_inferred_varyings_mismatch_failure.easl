@@ -27,10 +27,11 @@
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (dispatch-render-shaders (fn [] (vec4f 0. 0. 0. 1.))
-                               (fn [in: Out] (vec4f in.start in.end))
-                               3)
-      (dispatch-render-shaders flat-vert smooth-frag 3)
-      (close-window))))
+  (spawn-window (fn []
+                  (dispatch-render-shaders
+                    (fn [] (vec4f 0. 0. 0. 1.))
+                    (fn [in: Out]
+                      (vec4f in.start in.end))
+                    3)
+                  (dispatch-render-shaders flat-vert smooth-frag 3)
+                  (close-window))))

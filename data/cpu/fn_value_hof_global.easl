@@ -1,11 +1,21 @@
 ; Higher-order functions stored in a global's initializer, then reassigned.
-(defn inc [x: f32]: f32 (+ x 1.))
-(defn dbl [x: f32]: f32 (* x 2.))
-(defn twice [f: (Fn [f32] f32) x: f32]: f32 (f (f x)))
-(defn once [f: (Fn [f32] f32) x: f32]: f32 (f x))
+(defn inc [x: f32]: f32
+  (+ x 1.))
+
+(defn dbl [x: f32]: f32
+  (* x 2.))
+
+(defn twice [f: (Fn [f32] f32)
+             x: f32]: f32
+  (f (f x)))
+
+(defn once [f: (Fn [f32] f32)
+            x: f32]: f32
+  (f x))
 
 @local
-(var hofs: [2: (Fn [(Fn [f32] f32) f32] f32)] [twice once])
+(var hofs: [2: (Fn [(Fn [f32] f32) f32] f32)]
+     [twice once])
 
 @cpu
 (defn main []

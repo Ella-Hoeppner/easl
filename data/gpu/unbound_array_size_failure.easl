@@ -13,7 +13,8 @@
   colors: [max-segment-length: vec3f]
   length: u32)
 
-(struct (Ring T N: u32)
+(struct (Ring T
+              N: u32)
   items: [N: T]
   spare: [ring-spare: T])
 
@@ -22,9 +23,13 @@
   (Line [2: vec2f]))
 
 (var paths: [Path])
+
 (var totals: [total-count: f32])
+
 (var dotted: [missing-size.x: f32])
-(def weights: [weight-count: f32] (zeroed-array))
+
+(def weights: [weight-count: f32]
+     (zeroed-array))
 
 (defn (sum N: u32)
       [arr: [N: f32]
@@ -33,7 +38,8 @@
             other: [local-count: f32] (zeroed-array)]
         (zeroed-array)))
 
-(defn takes-fn [f: (Fn [[fn-arg-count: f32]] f32)]: f32
+(defn takes-fn [f: (Fn [[fn-arg-count: f32]]
+       f32)]: f32
   0.)
 
 @cpu

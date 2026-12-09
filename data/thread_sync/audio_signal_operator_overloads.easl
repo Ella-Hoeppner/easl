@@ -6,7 +6,8 @@
 (defn create-phasor [freq: f32]: (Fn [] f32)
   (let [@var phase 0.]
     (fn []
-      (= phase (% (+ phase (/ freq 8.)) 1.))
+      (= phase
+         (% (+ phase (/ freq 8.)) 1.))
       phase)))
 
 @associative
@@ -21,12 +22,15 @@
 (defn (apply T U)
       [signal: (Fn [] T)
        effect: (Fn [T] U)]: (Fn [] U)
-  (fn [] (effect (signal))))
+      (fn [] (effect (signal))))
 
 (defn create-mix []: (Fn [] f32)
-  (-> (+ (create-phasor 1.) (create-phasor 2.) (create-phasor 3.))
+  (-> (+ (create-phasor 1.)
+         (create-phasor 2.)
+         (create-phasor 3.))
       (* 0.25)
-      (apply (fn [x] (* 0.5 x 0.5 (+ 1 x 1.))))))
+      (apply (fn [x]
+               (* 0.5 x 0.5 (+ 1 x 1.))))))
 
 @cpu
 (defn main []

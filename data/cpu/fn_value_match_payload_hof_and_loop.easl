@@ -3,15 +3,11 @@
 ; advances that element's closure.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 (defn make-doubler [start: f32]: (Fn [] f32)
   (let [@var v start]
-    (fn []
-      (*= v 2.)
-      v)))
+    (fn [] (*= v 2.) v)))
 
 @unpack
 (enum Voice
@@ -22,6 +18,7 @@
   (match v
     (Playing f) (f)
     Silent 0.))
+
 (defn call-twice [g: (Fn [] f32)]: f32
   (g)
   (g))
@@ -29,7 +26,8 @@
 @cpu
 (defn main []
   (let [@var v (Playing (make-counter 1.))
-        @var vs [(Playing (make-counter 1.)) (Playing (make-counter 10.))]]
+        @var vs [(Playing (make-counter 1.))
+                 (Playing (make-counter 10.))]]
     (match v
       (Playing f) (print (call-twice f))
       Silent ())

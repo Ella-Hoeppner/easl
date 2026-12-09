@@ -8,4 +8,5 @@
 
 @cpu
 (defn main []
-  (print (== (Shape/At (Point 1. 2.)) Shape/Empty)))
+  (print (== (Shape/At (Point 1. 2.))
+             Shape/Empty)))

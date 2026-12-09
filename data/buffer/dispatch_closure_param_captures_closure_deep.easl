@@ -12,21 +12,21 @@
 (defn run-on-gpu [two: (Fn [f32] f32)
                   three: (Fn [f32] f32)
                   four: (Fn [f32] f32)]
-  (spawn-window
-    (fn []
-      (dispatch-compute-shader
-        (fn []
-          (= (out 0u) (two 3.))
-          (= (out 1u) (three 3.))
-          (= (out 2u) (four 3.)))
-        (vec3u 1u))
-      (print out)
-      (close-window))))
+  (spawn-window (fn []
+                  (dispatch-compute-shader
+                    (fn []
+                      (= (out 0u) (two 3.))
+                      (= (out 1u) (three 3.))
+                      (= (out 2u) (four 3.)))
+                    (vec3u 1u))
+                  (print out)
+                  (close-window))))
 
 @cpu
 (defn main []
   (let [scale 2.
-        one (fn [x: f32] (* x scale))
+        one (fn [x: f32]
+              (* x scale))
         two (wrap one 1.)
         three (wrap two 10.)
         four (wrap three 100.)]

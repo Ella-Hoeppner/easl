@@ -2,9 +2,7 @@
 ; the two names would advance separately.
 (defn make-counter [amount: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n amount)
-      n)))
+    (fn [] (+= n amount) n)))
 
 @cpu
 (defn main []

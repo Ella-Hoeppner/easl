@@ -18,5 +18,7 @@
 
 @cpu
 (defn main []
-  (= layers (push layers (Layer (into-dynamic-array [0.5]) 1u)))
+  (= layers
+     (push layers
+           (Layer (into-dynamic-array [0.5]) 1u)))
   (print (length layers)))

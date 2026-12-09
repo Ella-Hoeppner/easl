@@ -19,19 +19,35 @@
       (= result (push result (* i i))))
     result))
 
-(def size: u32 4u)
-(def total: u32 (triangle-number size))
-(def label: String (concat "total: " (string total)))
-(def path: String (resolve-path "/assets" "bunny.obj"))
-(def table: [u32] (subarray (squares 6u) 1u 4u))
-(def word: String (codepoints->string (reverse (string->codepoints "olleh"))))
-(def shape: Shape (Shape/Circle (f32 total)))
+(def size: u32
+     4u)
+
+(def total: u32
+     (triangle-number size))
+
+(def label: String
+     (concat "total: " (string total)))
+
+(def path: String
+     (resolve-path "/assets" "bunny.obj"))
+
+(def table: [u32]
+     (subarray (squares 6u) 1u 4u))
+
+(def word: String
+     (codepoints->string (reverse (string->codepoints "olleh"))))
+
+(def shape: Shape
+     (Shape/Circle (f32 total)))
 
 (var buffer: [4: f32])
-(def from-buffer: f32 (+ 1. (buffer 0u)))
+
+(def from-buffer: f32
+     (+ 1. (buffer 0u)))
 
 @local
-(var counter: u32 (* total 2u))
+(var counter: u32
+     (* total 2u))
 
 @cpu
 (defn main []

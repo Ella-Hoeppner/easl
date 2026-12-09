@@ -9,7 +9,9 @@
   pos: vec2f)
 
 (var counter: [2: u32])
+
 (var total: f32)
+
 (var state: Particle)
 
 @compute

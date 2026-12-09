@@ -30,15 +30,15 @@
   (vec4f 0. 1. 0. 1.))
 
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (match frame
-        0u (do (= params [1. 1.])
-               (dispatch-render-shaders reads-params red 3u)
-               (dispatch-render-shaders plain writes-params 3u))
-        _ (close-window))
-      (= frame (+ frame 1u)))))
+  (spawn-window (fn []
+                  (match frame
+                    0u (do (= params [1. 1.])
+                           (dispatch-render-shaders reads-params red 3u)
+                           (dispatch-render-shaders plain writes-params 3u))
+                    _ (close-window))
+                  (= frame (+ frame 1u)))))

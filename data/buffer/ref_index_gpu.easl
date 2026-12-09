@@ -8,12 +8,17 @@
   (= (items item-count) value)
   (+= item-count 1u))
 
-(defn read-at [@ref index: u32 values: [4: u32]]: u32
+(defn read-at [@ref index: u32
+               values: [4: u32]]: u32
   (values index))
 
-(defn sum-from [@ref start: u32 @ref values: [4: u32]]: u32
+(defn sum-from [@ref start: u32
+                @ref values: [4: u32]]: u32
   (let [@var total 0u]
-    (for [slot: u32 start (< slot 4u) (+= slot 1u)]
+    (for [slot: u32
+          start
+          (< slot 4u)
+          (+= slot 1u)]
       (+= total (values slot)))
     total))
 
@@ -21,11 +26,14 @@
   (let [@var items: [4: u32] (zeroed-array)
         @var item-count 0u]
     (append-value thread-index items item-count)
-    (append-value (* 2u thread-index) items item-count)
+    (append-value (* 2u thread-index)
+                  items
+                  item-count)
     (+ (items 0u)
        (items 1u)
        item-count
-       (read-at item-count [100u 200u 300u 400u])
+       (read-at item-count
+                [100u 200u 300u 400u])
        (sum-from item-count items))))
 
 @cpu
@@ -37,8 +45,13 @@
             @var items: [4: u32] (zeroed-array)
             @var item-count 0u]
         (append-value thread-index items item-count)
-        (append-value (* 2u thread-index) items item-count)
-        (= (output thread-index) (+ (items 0u) (items 1u) item-count))))
+        (append-value (* 2u thread-index)
+                      items
+                      item-count)
+        (= (output thread-index)
+           (+ (items 0u)
+              (items 1u)
+              item-count))))
     (vec3u 1u 1u 1u)
     (vec3u 64u 1u 1u))
   (print (output 5u))
@@ -46,7 +59,8 @@
   (dispatch-compute-shader
     (fn []
       (let [thread-index (.x (global-invocation-id))]
-        (= (output thread-index) (fill-items thread-index))))
+        (= (output thread-index)
+           (fill-items thread-index))))
     (vec3u 1u 1u 1u)
     (vec3u 64u 1u 1u))
   (print (output 5u)))

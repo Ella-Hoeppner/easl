@@ -11,8 +11,10 @@
   (= calls 0.)
   (let [@var arr [(vec3f 0.) (vec3f 0.)]
         @var v (vec3f 0.)]
-    (= (.xy (arr (next-index))) (vec2f 5. 6.))
+    (= (.xy (arr (next-index)))
+       (vec2f 5. 6.))
     (= (.xz v) (vec2f 3. 4.))
     (+ (dot (arr 0u) (vec3f 1. 10. 100.))
-       (* 1000. (dot v (vec3f 1. 10. 100.)))
+       (* 1000.
+          (dot v (vec3f 1. 10. 100.)))
        (* 1000000. calls))))

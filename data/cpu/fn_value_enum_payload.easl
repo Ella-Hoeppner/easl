@@ -1,6 +1,9 @@
 ; A fn-union lives inside an enum payload.
-(defn double [x: f32]: f32 (* x 2.))
-(defn increment [x: f32]: f32 (+ x 1.))
+(defn double [x: f32]: f32
+  (* x 2.))
+
+(defn increment [x: f32]: f32
+  (+ x 1.))
 
 @unpack
 (enum Op
@@ -8,7 +11,9 @@
   Identity)
 
 (defn make [flag: bool]: Op
-  (if flag (Apply double) (Apply increment)))
+  (if flag
+    (Apply double)
+    (Apply increment)))
 
 (defn run [o: Op
            x: f32]: f32

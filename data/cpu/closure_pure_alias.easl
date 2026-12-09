@@ -1,9 +1,17 @@
 ; Closures that never mutate their captured state may be passed to several
 ; function parameters of one call (e.g. composed with themselves).
-(defn adder [k: f32]: (Fn [f32] f32) (fn [x] (+ x k)))
-(defn compose [a: (Fn [f32] f32) b: (Fn [f32] f32)]: (Fn [f32] f32)
+(defn adder [k: f32]: (Fn [f32] f32)
+  (fn [x] (+ x k)))
+
+(defn compose [a: (Fn [f32] f32)
+               b: (Fn [f32] f32)]: (Fn [f32] f32)
   (fn [x] (a (b x))))
-(defn apply-both [f: (Fn [f32] f32) g: (Fn [f32] f32) x: f32]: f32 (f (g x)))
+
+(defn apply-both [f: (Fn [f32] f32)
+                  g: (Fn [f32] f32)
+                  x: f32]: f32
+  (f (g x)))
+
 @cpu
 (defn main []
   (let [f (adder 1.)

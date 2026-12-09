@@ -10,8 +10,10 @@
 
 @cpu
 (defn main []
-  (let [root (into-dynamic-array [(Packet 1u (into-dynamic-array [1.5 2.5]))
-                                  (Packet 2u (into-dynamic-array [3.5]))])
+  (let [root (into-dynamic-array
+               [(Packet 1u
+                        (into-dynamic-array [1.5 2.5]))
+                (Packet 2u (into-dynamic-array [3.5]))])
         nested (into-dynamic-array [root])]
     (print root)
     (print nested)

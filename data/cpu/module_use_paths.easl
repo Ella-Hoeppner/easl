@@ -5,15 +5,15 @@
 (use geo/Shape [Circle])
 
 (mod noise
-  @private
-  (defn hash [x: u32]: u32
-    (* x 747796405u))
-  (defn value [x: u32]: f32
-    (/ (f32 (hash x)) 4294967295.))
-  @unpack
-  (enum Kind
-    Perlin
-    Simplex))
+     @private
+     (defn hash [x: u32]: u32
+       (* x 747796405u))
+     (defn value [x: u32]: f32
+       (/ (f32 (hash x)) 4294967295.))
+     @unpack
+     (enum Kind
+       Perlin
+       Simplex))
 
 (use noise [Perlin])
 

@@ -2,11 +2,10 @@
 ; first stays in use.
 (defn make-counter [amount: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n amount)
-      n)))
+    (fn [] (+= n amount) n)))
 
-(struct Holder f: (Fn [] f32))
+(struct Holder
+  f: (Fn [] f32))
 
 @cpu
 (defn main []

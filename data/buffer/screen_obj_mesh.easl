@@ -5,6 +5,7 @@
 (import "../cpu/modules/obj.easl")
 
 (var vertices: [Vertex])
+
 (var indices: [u32])
 
 (struct Varyings
@@ -13,14 +14,16 @@
 
 @vertex
 (defn vert [v: Vertex]: Varyings
-  (Varyings (vec4f v.position 1.) (vec4f (abs v.normal) 1.)))
+  (Varyings (vec4f v.position 1.)
+            (vec4f (abs v.normal) 1.)))
 
 @fragment
 (defn frag [in: Varyings]: vec4f
   in.color)
 
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @cpu
 (defn main []

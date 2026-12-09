@@ -1,13 +1,14 @@
-; CPU reads of GPU results flush the frame's queued GPU work mid-frame.
-; Screen draws on either side of those flushes all land in the one frame,
-; each seeing the state at its place in the program.
+;* CPU reads of GPU results flush the frame's queued GPU work mid-frame.
+   Screen draws on either side of those flushes all land in the one frame,
+   each seeing the state at its place in the program. *;
 
 (var level: f32)
 
 ; The frame that closes the window isn't shown, so the draws happen a frame
 ; earlier.
 @local
-(var frame: u32 0u)
+(var frame: u32
+     0u)
 
 @compute
 (defn raise []
@@ -38,17 +39,18 @@
 
 @cpu
 (defn main []
-  (spawn-window
-    (fn []
-      (if (== frame 0u)
-        (do (= level 0.2)
-            (dispatch-render-shaders fullscreen level-red 3u)
-            (dispatch-compute-shader raise (vec3u 1u))
-            (print level)
-            (set-blend BlendFactor/One BlendFactor/One BlendOperation/Add)
-            (dispatch-render-shaders fullscreen level-green 3u)
-            (dispatch-compute-shader halve (vec3u 1u))
-            (print level)
-            (dispatch-render-shaders fullscreen level-blue 3u))
-        (close-window))
-      (= frame (+ frame 1u)))))
+  (spawn-window (fn []
+                  (if (== frame 0u)
+                    (do (= level 0.2)
+                        (dispatch-render-shaders fullscreen level-red 3u)
+                        (dispatch-compute-shader raise (vec3u 1u))
+                        (print level)
+                        (set-blend BlendFactor/One
+                                   BlendFactor/One
+                                   BlendOperation/Add)
+                        (dispatch-render-shaders fullscreen level-green 3u)
+                        (dispatch-compute-shader halve (vec3u 1u))
+                        (print level)
+                        (dispatch-render-shaders fullscreen level-blue 3u))
+                    (close-window))
+                  (= frame (+ frame 1u)))))

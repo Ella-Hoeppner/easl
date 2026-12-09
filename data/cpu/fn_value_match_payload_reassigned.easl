@@ -2,15 +2,11 @@
 ; payload binding afterwards does nothing and yields a zero value.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 (defn make-doubler [start: f32]: (Fn [] f32)
   (let [@var v start]
-    (fn []
-      (*= v 2.)
-      v)))
+    (fn [] (*= v 2.) v)))
 
 @unpack
 (enum Voice
@@ -21,14 +17,13 @@
   (match v
     (Playing f) (f)
     Silent 0.))
+
 @cpu
 (defn main []
   (let [@var v (Playing (make-counter 1.))]
     (print (step v))
     (match v
-      (Playing f) (do
-                    (= v Silent)
-                    (print (f)))
+      (Playing f) (do (= v Silent) (print (f)))
       Silent ())
     (print (match v
              (Playing f) 1.

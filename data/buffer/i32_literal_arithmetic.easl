@@ -13,7 +13,8 @@
   (print -2147483648i)
   (dispatch-compute-shader
     (fn []
-      (= (out 0u) (/ (* 2000000000i 2i) 2i))
+      (= (out 0u)
+         (/ (* 2000000000i 2i) 2i))
       (let [x: i32 (+ 2147483647i 1i)]
         (= (out 1u) x))
       (= (out 2u) -2147483648i))

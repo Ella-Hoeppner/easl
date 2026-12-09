@@ -43,9 +43,11 @@
   (when (> limit 3u)
     (storage-barrier))
   (sync-if count)
-  (when (== (workgroup-uniform-load rounds) 2u)
+  (when (== (workgroup-uniform-load rounds)
+            2u)
     (workgroup-barrier))
-  (when (== (value-or-zero (Some count)) 0u)
+  (when (== (value-or-zero (Some count))
+            0u)
     (workgroup-barrier)))
 
 @compute
@@ -88,5 +90,7 @@
 (defn shade []: vec4f
   (let [c (texture-sample tex samp (vec2f 0.5))]
     (if (== count 0u)
-        (texture-sample tex samp (vec2f (dpdx (.x (position)))))
-        c)))
+      (texture-sample tex
+                      samp
+                      (vec2f (dpdx (.x (position)))))
+      c)))

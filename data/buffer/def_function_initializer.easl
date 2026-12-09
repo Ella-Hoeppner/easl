@@ -8,29 +8,37 @@
   (Circle f32)
   Square)
 
-(def base: u32 3u)
+(def base: u32
+     3u)
 
 (defn twice-base []: u32
   (* 2u base))
 
-(def via-function: u32 (twice-base))
+(def via-function: u32
+     (twice-base))
 
-(def plus-one: u32 (+ via-function 1u))
+(def plus-one: u32
+     (+ via-function 1u))
 
-(def circle: Shape (Shape/Circle 2.))
+(def circle: Shape
+     (Shape/Circle 2.))
 
-(def same-shape: bool (== circle (Shape/Circle 2.)))
+(def same-shape: bool
+     (== circle (Shape/Circle 2.)))
 
 @local
-(var counter: u32 (twice-base))
+(var counter: u32
+     (twice-base))
 
-(def scale: vec2f (* (vec2f 2.) (sin 0.)))
+(def scale: vec2f
+     (* (vec2f 2.) (sin 0.)))
 
 (var out: [1: f32])
 
 @compute
 (defn uses-constants []
-  (= (out 0u) (+ scale.x (f32 base))))
+  (= (out 0u)
+     (+ scale.x (f32 base))))
 
 @cpu
 (defn main []

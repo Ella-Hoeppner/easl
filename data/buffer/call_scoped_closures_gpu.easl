@@ -7,7 +7,8 @@
   (f)
   (f))
 
-(defn apply-n [n: u32 f: (Fn [u32] ())]
+(defn apply-n [n: u32
+               f: (Fn [u32] ())]
   (for [i 0u (< i n) (+= i 1u)]
     (f i)))
 
@@ -24,14 +25,15 @@
         @var squares [0u 0u 0u]]
     (twice (fn [] (+= count 1u)))
     (bump-twice count)
-    (apply-n 3u (fn [i] (= (squares i) (* i i))))
-    (let [total (sum-with (fn [x]
-                            (+= count 10u)
-                            x))]
+    (apply-n 3u
+             (fn [i]
+               (= (squares i) (* i i))))
+    (let [total (sum-with (fn [x] (+= count 10u) x))]
       (= (out 0u) count)
       (= (out 1u) total)
       (= (out 2u) (squares 2u))
-      (= (out 3u) (+ (squares 1u) (squares 0u))))))
+      (= (out 3u)
+         (+ (squares 1u) (squares 0u))))))
 
 @cpu
 (defn main []

@@ -3,8 +3,12 @@
 ; two characters that display as one. Out-of-range `substr` indices clamp.
 (defn reversed [text: String]: String
   (let [@var result ""]
-    (for [i 0u (< i (length text)) (+= i 1u)]
-      (= result (concat (get-char text i) result)))
+    (for [i
+          0u
+          (< i (length text))
+          (+= i 1u)]
+      (= result
+         (concat (get-char text i) result)))
     result))
 
 @cpu
@@ -27,5 +31,6 @@
     (print (get-char s 6u))
     (print (get-char s (- (length s) 1u)))
     (print (length (get-char s 7u)))
-    (print (== (get-char s 1u) (substr s 1u 2u)))
+    (print (== (get-char s 1u)
+               (substr s 1u 2u)))
     (print (reversed s))))

@@ -53,15 +53,20 @@
     (for [i 4u]
       (print (describe (shapes i))))
     (print (tagged-offset (Shape/Tagged 1u false (vec2f 6. 0.)))))
-  (print (== (Note/Pitch 60u 0.5) (Note/Pitch 60u 0.5)))
-  (print (== (Note/Pitch 60u 0.5) (Note/Pitch 60u 0.25)))
-  (print (!= (Note/Pitch 60u 0.5) Note/Rest))
+  (print (== (Note/Pitch 60u 0.5)
+             (Note/Pitch 60u 0.5)))
+  (print (== (Note/Pitch 60u 0.5)
+             (Note/Pitch 60u 0.25)))
+  (print (!= (Note/Pitch 60u 0.5)
+             Note/Rest))
   (let [both: (Either u32 f32) (Either/Both 3u 2.5)
         left: (Either u32 f32) (Either/Left 4u)]
     (print both)
     (print (+ (total both) (total left))))
   (print (make-with Note/Pitch 64u))
   (let [@var notes: [Note] ~[Note/Rest]]
-    (= notes (push notes (Note/Pitch 67u 1.)))
-    (= (notes 0u) (Note/Pitch 60u 0.5))
+    (= notes
+       (push notes (Note/Pitch 67u 1.)))
+    (= (notes 0u)
+       (Note/Pitch 60u 0.5))
     (print notes)))

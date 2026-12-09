@@ -3,16 +3,15 @@
 ; A union dispatcher must not operate on a throwaway copy of the scope.
 (defn make-counter [inc: f32]: (Fn [] f32)
   (let [@var n 0.]
-    (fn []
-      (+= n inc)
-      n)))
+    (fn [] (+= n inc) n)))
 
 @cpu
 (defn main []
   (let [c (make-counter 1.)]
     (print (c))
     (print (c)))
-  (let [cs [(make-counter 1.) (make-counter 10.)]]
+  (let [cs [(make-counter 1.)
+            (make-counter 10.)]]
     (print ((cs 0u)))
     (print ((cs 0u)))
     (print ((cs 1u)))

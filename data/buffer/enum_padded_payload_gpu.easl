@@ -19,15 +19,18 @@
 
 @cpu
 (defn main []
-  (let [shapes [(Aligned (Payload 2. (vec3f 1. 0. 0.))) (Flat 7.)]]
+  (let [shapes [(Aligned (Payload 2. (vec3f 1. 0. 0.)))
+                (Flat 7.)]]
     (dispatch-compute-shader
       (fn []
         (for [i 2u]
           (= (out i)
              (match (shapes i)
-               (Aligned p) (* p.k (dot p.dir (vec3f 1. 2. 3.)))
+               (Aligned p) (* p.k
+                              (dot p.dir (vec3f 1. 2. 3.)))
                (Flat v) v)))
-        (= (written 0u) (Aligned (Payload 3. (vec3f 4. 5. 6.))))
+        (= (written 0u)
+           (Aligned (Payload 3. (vec3f 4. 5. 6.))))
         (= (written 1u) (Flat 8.)))
       (vec3u 1u))
     (print out)

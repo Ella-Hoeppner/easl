@@ -7,7 +7,8 @@
   scale: f32)
 
 (defn sphere [radius: f32]: (Fn [vec3f] f32)
-  (fn [pos] (- (length pos) radius)))
+  (fn [pos]
+    (- (length pos) radius)))
 
 (defn rotated-box [size: vec3f
                    rotation: mat3x3f]: (Fn [vec3f] f32)
@@ -20,13 +21,18 @@
 
 @cpu
 (defn main []
-  (let [rotation (mat3x3f (vec3f 0. 1. 0.) (vec3f 0. 0. 1.) (vec3f 1. 0. 0.))
+  (let [rotation (mat3x3f (vec3f 0. 1. 0.)
+                          (vec3f 0. 0. 1.)
+                          (vec3f 1. 0. 0.))
         shapes ~[(Shape (sphere 0.5) 2.)
-                 (Shape (rotated-box (vec3f 1. 2. 0.5) rotation) 3.)]]
+                 (Shape (rotated-box (vec3f 1. 2. 0.5) rotation)
+                        3.)]]
     (dispatch-compute-shader
       (fn []
         (for [i (array-length shapes)]
           (let [shape (shapes i)]
-            (= (out i) (* shape.scale (shape.sdf (vec3f 3. 0. 0.)))))))
+            (= (out i)
+               (* shape.scale
+                  (shape.sdf (vec3f 3. 0. 0.)))))))
       (vec3u 1u))
     (print out)))

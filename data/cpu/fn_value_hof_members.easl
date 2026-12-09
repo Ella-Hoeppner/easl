@@ -1,7 +1,10 @@
 ; Top-level higher-order functions stored as values: each member is called
 ; through a boxed-parameter clone whose function parameter is boxed.
-(defn inc [x: f32]: f32 (+ x 1.))
-(defn dbl [x: f32]: f32 (* x 2.))
+(defn inc [x: f32]: f32
+  (+ x 1.))
+
+(defn dbl [x: f32]: f32
+  (* x 2.))
 
 (defn twice [f: (Fn [f32] f32)
              x: f32]: f32

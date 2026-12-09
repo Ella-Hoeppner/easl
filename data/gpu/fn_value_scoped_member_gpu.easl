@@ -17,4 +17,7 @@
 @compute
 @{workgroup-size 1}
 (defn main []
-  (= outp (apply2 [(make-adder 1.) (make-adder 2.)] 5.)))
+  (= outp
+     (apply2 [(make-adder 1.)
+              (make-adder 2.)]
+             5.)))
