@@ -1,0 +1,16 @@
+;* A closure whose captured scope holds a String can't reach the GPU, even
+   when the GPU code only holds the closure without calling it. *;
+
+(var out: [1: f32])
+
+@cpu
+(defn main []
+  (let [label "hi"
+        get-label (fn [] (length label))
+        f (fn []
+            (let [held get-label]
+              1.))]
+    (dispatch-compute-shader
+      (fn [] (= (out 0u) (f)))
+      (vec3u 1u))
+    (print out)))

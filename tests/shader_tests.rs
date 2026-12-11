@@ -1465,6 +1465,18 @@ error_test!(
   )
 );
 error_test!(
+  closure_scope_string_on_gpu_failure,
+  CompileErrorKind::CPUExclusiveTypeInGPUEntryPoint("String".into())
+);
+error_test!(
+  closure_scope_runtime_sized_on_gpu_failure,
+  CompileErrorKind::RuntimeSizedLocalInGpuCode
+);
+error_test!(
+  captured_runtime_sized_local_failure,
+  CompileErrorKind::RuntimeSizedLocalInGpuCode
+);
+error_test!(
   global_ref_alias_failure,
   CompileErrorKind::AliasedGlobalRefArg(
     "reads-global".to_string(),

@@ -1687,12 +1687,18 @@ impl TopLevelFunction {
         source_trace.clone(),
       ));
     }
+    // A closure holding one in its scope can't be bound either: the local
+    // would hold the scope.
+    let holds_runtime_sized = |t: &Type| {
+      is_runtime_sized(t)
+        || matches!(t, Type::Function(_)) && t.involves_runtime_sized_array()
+    };
     self
       .expression
       .walk(&mut |exp| {
         if let ExpKind::Let(bindings, _) = &exp.kind {
           for (_, _, _, value) in bindings.iter() {
-            if value.data.with_known(is_runtime_sized) {
+            if value.data.with_known(holds_runtime_sized) {
               errors.push(CompileError::new(
                 RuntimeSizedLocalInGpuCode,
                 value.source_trace.clone(),

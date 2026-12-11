@@ -1,0 +1,17 @@
+;* GPU code can't bind a captured runtime-sized array in a local: not in
+   the dispatched closure itself, nor in a closure it calls. *;
+
+(var out: [1: f32])
+
+@cpu
+(defn main []
+  (let [data: [f32] (into-dynamic-array [1. 2.])
+        f (fn []
+            (let [held data]
+              1.))]
+    (dispatch-compute-shader
+      (fn []
+        (let [also-held data]
+          (= (out 0u) (f))))
+      (vec3u 1u))
+    (print out)))

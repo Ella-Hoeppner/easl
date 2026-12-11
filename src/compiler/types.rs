@@ -1628,12 +1628,15 @@ impl Type {
     });
   }
   /// Whether this type contains a runtime-sized array anywhere in its
-  /// structure (directly, as an element/field, or inside an enum
-  /// variant). Such types have no fixed GPU layout: values of them are
-  /// CPU-only, and functions whose signatures involve them are skipped
-  /// during WGSL/C emission.
+  /// structure (directly, as an element/field, inside an enum variant, or
+  /// in a closure's captured scope). Such types have no fixed GPU layout:
+  /// values of them are CPU-only, and functions whose signatures involve
+  /// them are skipped during WGSL/C emission.
   pub(crate) fn involves_runtime_sized_array(&self) -> bool {
     match self {
+      Type::Function(_) => self
+        .closure_data_type()
+        .is_some_and(|scope| scope.involves_runtime_sized_array()),
       Type::Array(Some(ConcreteArraySize::Unsized), _) => true,
       Type::Array(_, inner) => {
         inner.kind.unwrap_known().involves_runtime_sized_array()
@@ -1670,12 +1673,15 @@ impl Type {
       _ => false,
     }
   }
-  /// Whether this type is, or contains anywhere in its structure, a
-  /// `String`. Inspects nested types in place: every expression's effects
-  /// ask this.
+  /// Whether this type is, or contains anywhere in its structure (a
+  /// closure's captured scope included), a `String`. Inspects nested types
+  /// in place: every expression's effects ask this.
   pub(crate) fn involves_string(&self) -> bool {
     match self {
       Type::String => true,
+      Type::Function(_) => self
+        .closure_data_type()
+        .is_some_and(|scope| scope.involves_string()),
       Type::Array(_, inner) => inner.kind.with_known(Type::involves_string),
       Type::Struct(s) => s
         .fields

@@ -6778,6 +6778,56 @@ impl Program {
         }
       }
     }
+    // The functions handed to the GPU dispatches (entry points only once
+    // this has run) and what they call: their runtime-sized signatures and
+    // locals. Their struct values aren't checked: a capture's runtime-sized
+    // fields reach them through their scopes, and the capture lift splits
+    // those out.
+    let mut dispatched: Vec<Arc<RwLock<TopLevelFunction>>> = vec![];
+    let mut visited: HashSet<Arc<str>> = HashSet::new();
+    for f in self.abstract_functions_iter() {
+      let FunctionImplementationKind::Composite(implementation) =
+        f.read().unwrap().implementation.clone()
+      else {
+        continue;
+      };
+      implementation
+        .read()
+        .unwrap()
+        .expression
+        .walk(&mut |exp| {
+          if let ExpKind::Application(builtin, args) = &exp.kind
+            && let ExpKind::Name(builtin) = &builtin.kind
+          {
+            for arg in args.iter().take(dispatched_function_count(builtin)) {
+              if let Some((name, implementation)) = composite_ancestor(arg)
+                && visited.insert(name)
+              {
+                dispatched.push(implementation);
+              }
+            }
+          }
+          Ok::<bool, Never>(true)
+        })
+        .unwrap();
+    }
+    while let Some(f) = dispatched.pop() {
+      let f = f.read().unwrap();
+      for error in f.wgsl_runtime_sized_errors() {
+        errors.log(error);
+      }
+      f.expression
+        .walk(&mut |exp| {
+          if let ExpKind::Application(callee, _) = &exp.kind
+            && let Some((name, implementation)) = composite_ancestor(callee)
+            && visited.insert(name)
+          {
+            dispatched.push(implementation);
+          }
+          Ok::<bool, Never>(true)
+        })
+        .unwrap();
+    }
   }
 
   pub(crate) fn validate_top_level_fn_effects(
@@ -9712,6 +9762,23 @@ impl Program {
     let deferred_copy_backs = state.compile_deferred_copy_backs(&self.names);
     state.finalize(init_function_index, deferred_copy_backs)
   }
+}
+
+/// The name and implementation of the composite function an expression of
+/// function type refers to, if it refers to one.
+fn composite_ancestor(
+  exp: &TypedExp,
+) -> Option<(Arc<str>, Arc<RwLock<TopLevelFunction>>)> {
+  let TypeState::Known(Type::Function(signature)) = &exp.data.kind else {
+    return None;
+  };
+  let ancestor = signature.abstract_ancestor.as_ref()?.read().unwrap();
+  let FunctionImplementationKind::Composite(implementation) =
+    &ancestor.implementation
+  else {
+    return None;
+  };
+  Some((ancestor.name.clone(), implementation.clone()))
 }
 
 /// One accessor step in a reference argument's lvalue path, as compared

@@ -1,0 +1,16 @@
+;* A closure whose captured scope holds a runtime-sized array can't be
+   bound in GPU code, which can't hold one in a local. *;
+
+(var out: [1: f32])
+
+@cpu
+(defn main []
+  (let [data: [f32] (into-dynamic-array [1. 2.])
+        first (fn [] (data 0u))
+        f (fn []
+            (let [held first]
+              1.))]
+    (dispatch-compute-shader
+      (fn [] (= (out 0u) (f)))
+      (vec3u 1u))
+    (print out)))
