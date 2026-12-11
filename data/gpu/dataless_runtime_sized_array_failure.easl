@@ -1,0 +1,10 @@
+;* A runtime-sized array of a type holding no data isn't supported yet: its
+   length is data the runtimes have nowhere to keep. *;
+
+(struct Empty)
+
+@cpu
+(defn main []
+  (let [@var many: [Empty] (into-dynamic-array [])]
+    (= many (push many (Empty)))
+    (print (array-length many))))

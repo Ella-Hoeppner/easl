@@ -190,6 +190,7 @@ cpu_test!(call_scoped_closures);
 cpu_test!(global_ref_alias_allowed);
 cpu_test!(parse_primitives);
 cpu_test!(parse_values);
+cpu_test!(fieldless_structs);
 cpu_test!(pure_initializers);
 cpu_test!(sample_rate_setting);
 cpu_test!(nary_mixed_arithmetic);

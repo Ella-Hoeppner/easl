@@ -501,17 +501,27 @@ impl AbstractStruct {
   ) -> Arc<str> {
     let mut generic_type_bindings = HashMap::new();
     let mut generic_constant_bindings = HashMap::new();
-    for (field, field_type) in self
-      .original_ancestor()
-      .fields
-      .iter()
-      .zip(field_types.iter())
-    {
-      field.field_type.extract_generic_bindings(
-        field_type,
-        &mut generic_type_bindings,
-        &mut generic_constant_bindings,
-      );
+    // Paired by name: a unitlike field can have been pruned (see
+    // `Program::remove_unitlike_values`).
+    let original = self.original_ancestor();
+    for (field, field_type) in self.fields.iter().zip(field_types.iter()) {
+      if let Some(original_field) =
+        original.fields.iter().find(|f| f.name == field.name)
+      {
+        original_field.field_type.extract_generic_bindings(
+          field_type,
+          &mut generic_type_bindings,
+          &mut generic_constant_bindings,
+        );
+      }
+    }
+    // A generic only a pruned field used keeps the type it was filled with.
+    for (generic, filled) in self.filled_generics.iter() {
+      if let AbstractType::Type(t) = filled {
+        generic_type_bindings
+          .entry(generic.clone())
+          .or_insert_with(|| t.clone());
+      }
     }
 
     let name = &*self.name.0;

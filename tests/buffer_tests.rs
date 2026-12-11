@@ -203,6 +203,7 @@ buffer_test!(nary_mixed_arithmetic_gpu);
 buffer_test!(call_scoped_closures_gpu);
 buffer_test!(gpu_written_captures);
 buffer_test!(particle_library);
+buffer_test!(fieldless_structs_gpu);
 buffer_test!(deferred_capture_accesses);
 buffer_test!(gpu_sample_rate);
 buffer_test!(gpu_set_sample_rate);

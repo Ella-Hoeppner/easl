@@ -1,0 +1,35 @@
+;* Shader code can use a struct with no fields: as a parameter, a field of
+   a struct in a storage buffer, a global, and an array element. It holds
+   no data, so none of it reaches the WGSL. *;
+
+(struct Empty)
+
+(struct Particle
+  pos: vec2f
+  tag: Empty)
+
+(var particles: [2: Particle])
+
+(var marker: Empty)
+
+(var tags: [4: Empty])
+
+(var out: [1: f32])
+
+(defn scale [e: Empty
+             x: f32]: f32
+  (* x 2.))
+
+@cpu
+(defn main []
+  (= particles
+     [(Particle (vec2f 1.) (Empty))
+      (Particle (vec2f 2.) (Empty))])
+  (dispatch-compute-shader
+    (fn []
+      (let [m marker]
+        (= (out 0u)
+           (scale m (.x (.pos (particles 1u)))))))
+    (vec3u 1u))
+  (print out)
+  (print particles))

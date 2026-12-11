@@ -56,7 +56,9 @@ use crate::render_settings::{RenderSetting, RenderSettings};
 use crate::thread_sync::{
   AtomicOp, AtomicWords, NativeAtomicWords, participant,
 };
-use crate::value_text::{read_value, written_string, written_struct_name};
+use crate::value_text::{
+  read_value, written_string, written_struct_name, written_unitlike,
+};
 use crate::video::VideoRegistry;
 use crate::vm::bytecode::{
   BytecodeProgram, DynMemory, HeapCell, SharedAtomic, Trap, ValueLayout,
@@ -3189,6 +3191,11 @@ impl Value {
     t: &Type,
     env: &EvaluationEnvironment<impl IOManager>,
   ) -> Result<String, EvalError> {
+    // A unitlike value holds no data (it may have been erased to `()`), so
+    // its type gives it.
+    if let Some(text) = written_unitlike(t) {
+      return Ok(text);
+    }
     Ok(match (self, t) {
       (Value::Prim(Primitive::F32(f)), _) => {
         let s = f.to_string();
@@ -3234,9 +3241,14 @@ impl Value {
           .fields
           .iter()
           .map(|field| {
-            let value = &fields[&field.name];
             let field_type = field.field_type.kind.unwrap_known();
-            value.format_for_print(&field_type, env)
+            // A unitlike field holds no data, so it's left out of the
+            // value; its type gives it.
+            match fields.get(&field.name) {
+              Some(value) => value.format_for_print(&field_type, env),
+              None => written_unitlike(&field_type)
+                .ok_or_else(|| NoSuchField(field.name.clone()).into()),
+            }
           })
           .collect::<Result<_, _>>()?;
         format!(
@@ -8679,9 +8691,10 @@ fn eval_unlocated_application<IO: IOManager>(
             .zip(arg_values.into_iter())
             .collect(),
         ),
+        // A unitlike payload's argument is erased: it's the unit value.
         Function::EnumConstructor(variant_name) => Value::Enum(
           variant_name,
-          arg_values.into_iter().next().unwrap().into(),
+          arg_values.into_iter().next().unwrap_or(Value::Unit).into(),
         ),
         Function::Composite {
           arg_names,
@@ -8964,7 +8977,10 @@ fn eval_match<IO: IOManager>(
       if let Value::Enum(scrutinee_variant, inner_value) = &scrutinee
         && pattern_variant == *scrutinee_variant
       {
-        let inner_pattern = args.into_iter().next().unwrap();
+        // A unitlike payload's binding is erased (its reads are `()`).
+        let Some(inner_pattern) = args.into_iter().next() else {
+          return eval(body_exp, env);
+        };
         let inner_ty = inner_pattern.data.kind.unwrap_known();
         let ExpKind::Name(inner_name) = inner_pattern.kind else {
           unreachable!()

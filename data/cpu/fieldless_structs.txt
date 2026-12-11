@@ -1,0 +1,12 @@
+(Empty)
+(Holder 2. (Empty))
+[(Empty) (Empty)]
+(Has (Empty))
+2.
+"(Empty)"
+(Empty)
+(Holder 2. (Empty))
+(Empty)
+(Some (Empty))
+(Pair (Empty) 3u)
+(Pair (Empty) 3u)

@@ -1477,6 +1477,10 @@ error_test!(
   CompileErrorKind::RuntimeSizedLocalInGpuCode
 );
 error_test!(
+  dataless_runtime_sized_array_failure,
+  CompileErrorKind::RuntimeSizedArrayOfDatalessValues("Empty".into())
+);
+error_test!(
   global_ref_alias_failure,
   CompileErrorKind::AliasedGlobalRefArg(
     "reads-global".to_string(),

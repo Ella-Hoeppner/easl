@@ -15,6 +15,7 @@ use fsexp::syntax::EncloserOrOperator;
 
 use crate::compiler::enums::Enum;
 use crate::compiler::modules::display_name;
+use crate::compiler::program::NameContext;
 use crate::compiler::structs::Struct;
 use crate::compiler::types::Type;
 use crate::interpreter::Value;
@@ -46,6 +47,65 @@ pub(crate) fn written_struct_name(s: &Struct) -> String {
     }
     name => display_name(name).to_string(),
   }
+}
+
+/// The written form of the one value of a unitlike type (an empty struct,
+/// a struct or fixed array of unitlike values, an enum with one unitlike
+/// variant), which holds no data, so its type alone gives it. `None` for a
+/// type that isn't unitlike.
+pub(crate) fn written_unitlike(t: &Type) -> Option<String> {
+  if matches!(t, Type::Function(_) | Type::BoxedFunction(_))
+    || !t.is_unitlike(&mut NameContext::empty())
+  {
+    return None;
+  }
+  Some(match t {
+    Type::Struct(s) => written_application(
+      &written_struct_name(s),
+      s.fields
+        .iter()
+        .map(|field| written_unitlike(&field.field_type.unwrap_known())),
+    )?,
+    Type::Enum(e) => {
+      let variant = e.variants.first()?;
+      let name = display_name(&variant.name);
+      match variant.inner_type.unwrap_known() {
+        Type::Unit => name.to_string(),
+        Type::Struct(s) if variant.several_values => written_application(
+          name,
+          s.fields
+            .iter()
+            .map(|field| written_unitlike(&field.field_type.unwrap_known())),
+        )?,
+        payload => written_application(
+          name,
+          std::iter::once(written_unitlike(&payload)),
+        )?,
+      }
+    }
+    Type::Array(size, element) => {
+      let count = size
+        .as_ref()
+        .and_then(|size| size.as_literal())
+        .unwrap_or(0);
+      let element = written_unitlike(&element.unwrap_known())?;
+      format!("[{}]", vec![element; count as usize].join(" "))
+    }
+    _ => "()".to_string(),
+  })
+}
+
+/// `(head arg …)`, or `(head)` with no arguments.
+fn written_application(
+  head: &str,
+  args: impl Iterator<Item = Option<String>>,
+) -> Option<String> {
+  let args = args.collect::<Option<Vec<String>>>()?;
+  Some(if args.is_empty() {
+    format!("({head})")
+  } else {
+    format!("({head} {})", args.join(" "))
+  })
 }
 
 /// How `string` and `print` write a string inside a value: quoted, with

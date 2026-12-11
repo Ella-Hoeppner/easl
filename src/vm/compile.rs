@@ -7222,6 +7222,11 @@ impl TypedExp {
         Some(result)
       }
       Discard => panic!("bytecode vm can't handle discard statements"),
+      // A unitlike value of a type that isn't `()` (an empty struct, say)
+      // is still a value: it has a place, holding no words.
+      Unit if self.data.with_known(|t| *t != Type::Unit) => {
+        Some(state.take_stack_slot(0))
+      }
       Uninitialized | Wildcard | Unit => None,
     }
   }

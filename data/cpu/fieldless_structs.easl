@@ -1,0 +1,51 @@
+;* A struct with no fields is a type with one value, which holds no data:
+   it can be printed, written and read back, held in structs, arrays,
+   enums, and globals, passed to functions, and given to generics. *;
+
+(struct Empty)
+
+(struct Holder
+  a: f32
+  e: Empty)
+
+(enum Choice
+  (Has Empty)
+  Nothing)
+
+(struct (Pair A B)
+  first: A
+  second: B)
+
+(var global-empty: Empty)
+
+(defn (same T) [x: T]: T x)
+
+(defn takes [e: Empty
+             x: f32]: f32
+  (+ x 1.))
+
+@cpu
+(defn main []
+  (let [e (Empty)
+        h (Holder 2. e)
+        arr [e e]
+        c (Choice/Has e)]
+    (print e)
+    (print h)
+    (print arr)
+    (print c)
+    (print (takes global-empty 1.))
+    (print (string e))
+    (let [back: Empty (parse "(Empty)")
+          held: Holder (parse (string h))]
+      (print back)
+      (print held))
+    (= global-empty e)
+    (match c
+      (Choice/Has inner) (print inner)
+      Choice/Nothing (print "nothing"))
+    (let [maybe: (Option Empty) (Some e)
+          pair (Pair (same e) 3u)]
+      (print maybe)
+      (print pair)
+      (print (same pair)))))

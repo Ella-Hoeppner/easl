@@ -266,6 +266,11 @@ pub enum CompileErrorKind {
      variable (use a separate `var` for each)"
   )]
   NestedTextureOrSampler(String),
+  #[error(
+    "A runtime-sized array of `{0}`, which holds no data, isn't supported \
+     yet"
+  )]
+  RuntimeSizedArrayOfDatalessValues(String),
   #[error("Invalid assignment target")]
   InvalidAssignmentTarget,
   #[error("Assignment target must be a variable: `{0}`")]
@@ -1035,6 +1040,10 @@ impl PartialEq for CompileErrorKind {
       (Self::NestedTextureOrSampler(l0), Self::NestedTextureOrSampler(r0)) => {
         l0 == r0
       }
+      (
+        Self::RuntimeSizedArrayOfDatalessValues(l0),
+        Self::RuntimeSizedArrayOfDatalessValues(r0),
+      ) => l0 == r0,
       (Self::InvalidWorkgroupSize(l0), Self::InvalidWorkgroupSize(r0)) => {
         l0 == r0
       }

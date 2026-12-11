@@ -1560,6 +1560,42 @@ impl Type {
       Type::Array(_, _) => "Array",
     }
   }
+  /// Whether values of this type hold no data (they're unitlike), apart from
+  /// function values, whose representation is decided later.
+  pub(crate) fn is_dataless(&self) -> bool {
+    !self.involves_function() && self.is_unitlike(&mut NameContext::empty())
+  }
+  /// The element type of a runtime-sized array, anywhere in this type, whose
+  /// values hold no data, if there's one. Such an array's length is data,
+  /// but the arrays the runtimes hold have none for dataless elements.
+  pub(crate) fn dataless_runtime_sized_element(&self) -> Option<Type> {
+    match self {
+      Type::Array(Some(ConcreteArraySize::Unsized), element) => {
+        let element = element.unwrap_known();
+        if element.is_dataless() {
+          Some(element)
+        } else {
+          element.dataless_runtime_sized_element()
+        }
+      }
+      Type::Array(_, element) => {
+        element.unwrap_known().dataless_runtime_sized_element()
+      }
+      Type::Struct(s) => s.fields.iter().find_map(|field| {
+        field
+          .field_type
+          .unwrap_known()
+          .dataless_runtime_sized_element()
+      }),
+      Type::Enum(e) => e.variants.iter().find_map(|variant| {
+        variant
+          .inner_type
+          .unwrap_known()
+          .dataless_runtime_sized_element()
+      }),
+      _ => None,
+    }
+  }
   pub(crate) fn is_unitlike(&self, names: &mut NameContext) -> bool {
     match self {
       Type::Unit => true,

@@ -9,7 +9,7 @@ use fsexp::{document::Document, syntax::EncloserOrOperator};
 use take_mut::take;
 
 use crate::compiler::builtins::{
-  EmulatedFunctionRecord, EmulatedFunctionSignature,
+  ASSIGNMENT_OPS, EmulatedFunctionRecord, EmulatedFunctionSignature,
   built_in_structs_for_target, dispatched_function_count,
 };
 use crate::compiler::constants::{ConstantFolder, FoldError};
@@ -250,7 +250,7 @@ pub struct NameContext {
 }
 
 impl NameContext {
-  fn empty() -> Self {
+  pub(crate) fn empty() -> Self {
     Self {
       user_names: HashSet::new(),
       generated_names: HashSet::new(),
@@ -5225,10 +5225,35 @@ impl Program {
         implementation
           .expression
           .walk_mut(&mut |exp| match &mut exp.kind {
+            // A read of a unitlike variable holds no data: it's the unit
+            // value, its type kept so the CPU runtimes can still show it.
+            // (A function's name stays: it may be called.)
             ExpKind::Name(_) => {
-              if exp.data.unwrap_known() == Type::Unit {
+              let t = exp.data.unwrap_known();
+              if !matches!(t, Type::Function(_) | Type::BoxedFunction(_))
+                && t.is_unitlike(&mut names)
+              {
                 exp.kind = ExpKind::Unit;
               }
+              Ok(true)
+            }
+            // An assignment to a unitlike place stores nothing: what's left
+            // is its value's effects.
+            ExpKind::Application(applied_f, args)
+              if matches!(&applied_f.kind, ExpKind::Name(name)
+                if ASSIGNMENT_OPS.contains(&&**name))
+                && args[0].data.with_known(|t| {
+                  !matches!(t, Type::Function(_) | Type::BoxedFunction(_))
+                    && t.clone().is_unitlike(&mut names)
+                }) =>
+            {
+              let value = args.pop().unwrap();
+              let unit = ExpBuilder::at(&exp.source_trace).unit();
+              *exp = if value.effects().is_side_effect_free() {
+                unit
+              } else {
+                value
+              };
               Ok(true)
             }
             // A field access whose result is unitlike reads a field that was
@@ -5271,7 +5296,11 @@ impl Program {
                           .remove_unitlike_arguments(&mut names);
                         applied_f_signature.abstract_ancestor =
                           Some(Arc::clone(&new_sig));
-                      } else {
+                      } else if !matches!(&*cloned_sig.name, "print" | "string")
+                      {
+                        // A unitlike value holds nothing to pass. The
+                        // builtins showing a value keep it: what they show
+                        // comes from its type.
                         args_to_remove = (0..args.len())
                           .rev()
                           .filter(|i| {
@@ -5540,7 +5569,9 @@ impl Program {
               })
               .collect();
             let inner_type = &variant_types[discriminant];
-            let args_str = if *inner_type == Type::Unit {
+            // A unitlike payload holds nothing, so the constructor takes
+            // nothing (its calls lose the argument too).
+            let args_str = if inner_type.is_unitlike(&mut names) {
               String::new()
             } else {
               let inner_type_name =
@@ -5585,9 +5616,16 @@ impl Program {
                   .take(e.inner_flat_data_size_in_u32s()?)
                   .collect::<Vec<String>>()
                   .join(", ");
+                // An enum whose payloads hold nothing is just its
+                // discriminant.
+                let data = if e.inner_flat_data_size_in_u32s()? == 0 {
+                  String::new()
+                } else {
+                  format!(", array({bitcast_inner_values})")
+                };
                 format!(
                   "fn {variant_name}({args_str}) -> {enum_name} {{\n  \
-                    return {enum_name}({discriminant}u, array({bitcast_inner_values}));\n\
+                    return {enum_name}({discriminant}u{data});\n\
                   }}"
                 )
               }
@@ -6299,6 +6337,47 @@ impl Program {
   /// the VM can hold one there (WGSL textures are whole bindings; the VM
   /// keeps textures host-side, per global). Local bindings are rejected
   /// separately (`LocalTextureOrSampler`).
+  /// Reports each runtime-sized array of values holding no data (see
+  /// `Type::dataless_runtime_sized_element`) in a top-level var or an
+  /// expression, once per element type. Runs after monomorphization, so
+  /// every type is concrete.
+  fn reject_dataless_runtime_sized_arrays(&self, errors: &mut ErrorLog) {
+    let mut reported: HashSet<String> = HashSet::new();
+    let mut report = |t: &Type, source: &SourceTrace| {
+      if let Some(element) = t.dataless_runtime_sized_element() {
+        let element = TypeDescription::from(element).to_string();
+        if reported.insert(element.clone()) {
+          errors.log(CompileError::new(
+            RuntimeSizedArrayOfDatalessValues(element),
+            source.clone(),
+          ));
+        }
+      }
+    };
+    for var in self.top_level_vars.iter() {
+      report(&var.var_type, &var.source_trace);
+    }
+    for f in self.abstract_functions_iter() {
+      let FunctionImplementationKind::Composite(implementation) =
+        f.read().unwrap().implementation.clone()
+      else {
+        continue;
+      };
+      implementation
+        .read()
+        .unwrap()
+        .expression
+        .walk(&mut |exp| {
+          exp.data.with_dereferenced(|state| {
+            if let TypeState::Known(t) = state {
+              report(t, &exp.source_trace);
+            }
+          });
+          Ok::<bool, Never>(true)
+        })
+        .unwrap();
+    }
+  }
   pub(crate) fn catch_nested_textures_and_samplers(
     &self,
     errors: &mut ErrorLog,
@@ -7883,6 +7962,7 @@ impl Program {
       return errors;
     }
     self.lower_enum_comparisons(target, &mut errors);
+    self.reject_dataless_runtime_sized_arrays(&mut errors);
     if !errors.is_empty() {
       return errors;
     }
@@ -8800,6 +8880,10 @@ impl Program {
       || cpu_only
       || (target == CompilerTarget::WGSL
         && non_constant_initializers.contains(&v.name))
+      // A unitlike value holds no data, and WGSL has no empty types: it's
+      // the unit value wherever it's read.
+      || (target == CompilerTarget::WGSL
+        && v.var_type.is_unitlike(&mut NameContext::empty()))
   }
   /// The globals a WGSL function can't refer to: GPU-space globals whose
   /// types can't be a WGSL binding, and globals WGSL output leaves out
