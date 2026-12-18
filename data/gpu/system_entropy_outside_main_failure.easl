@@ -1,0 +1,16 @@
+; `system-entropy` is main-thread only: neither audio code nor shaders can
+; draw it.
+@audio
+(defn noise []: f32
+  (* (f32 (system-entropy)) 0.))
+
+@compute
+(defn seed-gpu []
+  (let [seed (system-entropy)]
+    ()))
+
+@cpu
+(defn main []
+  (start-audio noise)
+  (spawn-window (fn []
+                  (dispatch-compute-shader seed-gpu (vec3u 1u)))))

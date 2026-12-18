@@ -5031,6 +5031,11 @@ impl TypedExp {
         state.emit_host_op(HostOp::SetSampleRate { rate_slot });
         Some(None)
       }
+      "system-entropy" => {
+        let dest = state.take_stack_slot(1);
+        state.emit_host_op(HostOp::SystemEntropy { dest });
+        Some(Some(dest))
+      }
       "listenable-sources" => {
         let dest = state.take_stack_slot(1);
         state.emit_host_op(HostOp::ListenableSources { dest });

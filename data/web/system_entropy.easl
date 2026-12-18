@@ -1,0 +1,10 @@
+; `system-entropy` asks the browser's `crypto`, so its draws differ (eight
+; equal draws would happen once in 2^224 runs).
+@cpu
+(defn main []
+  (let [first (system-entropy)
+        @var differs false]
+    (for [i 0u (< i 7u) (+= i 1u)]
+      (when (!= (system-entropy) first)
+        (= differs true)))
+    (print differs)))

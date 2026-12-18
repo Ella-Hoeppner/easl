@@ -1102,6 +1102,10 @@ pub(crate) enum HostOp {
   SetSampleRate {
     rate_slot: u16,
   },
+  /// `(system-entropy)`: a random `u32` from the system, written to `dest`.
+  SystemEntropy {
+    dest: u16,
+  },
   /// `(listenable-sources)`: build a `[String]` of the available input
   /// device names (sorted) as a fresh heap cell, writing its id to `dest`.
   ListenableSources {

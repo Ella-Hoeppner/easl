@@ -37,6 +37,7 @@ features = [
   "AudioWorkletNodeOptions",
   "BaseAudioContext",
   "console",
+  "Crypto",
   "Document",
   "Element",
   "EventTarget",

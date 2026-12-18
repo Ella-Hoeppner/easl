@@ -681,6 +681,7 @@ dependencies = [
  "cpal",
  "ffmpeg-sidecar",
  "fsexp",
+ "getrandom 0.4.3",
  "half",
  "hound",
  "image",

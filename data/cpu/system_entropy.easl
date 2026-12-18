@@ -1,0 +1,29 @@
+; `system-entropy` draws a fresh u32 from the system on every call. The test
+; runtimes return 0, 1, 2, … in call order, so this output is deterministic.
+(var rng-state: u32)
+
+(defn xorshift [x: u32]: u32
+  (let [a (^ x (<< x 13u))
+        b (^ a (>> a 17u))]
+    (^ b (<< b 5u))))
+
+(defn next-random []: u32
+  (= rng-state
+     (xorshift rng-state))
+  rng-state)
+
+(defn draw []: u32
+  (system-entropy))
+
+@cpu
+(defn main []
+  (print (system-entropy))
+  (print (system-entropy))
+  (print (+ (system-entropy) (draw)))
+  (for [i 0u (< i 3u) (+= i 1u)]
+    (print (draw)))
+  (= rng-state
+     (+ (system-entropy) 1u))
+  (print rng-state)
+  (print (next-random))
+  (print (next-random)))

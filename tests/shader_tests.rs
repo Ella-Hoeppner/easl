@@ -506,6 +506,10 @@ error_test!(
     "reads the sample rate".to_string()
   ),
   CompileErrorKind::ImpureInitializer(
+    "seed".to_string(),
+    "reads system entropy".to_string()
+  ),
+  CompileErrorKind::ImpureInitializer(
     "both".to_string(),
     "prints and writes `counter`".to_string()
   )
@@ -1258,6 +1262,15 @@ error_test!(
   audio_batch_size_in_audio_failure,
   CompileErrorKind::CPUExclusiveFunctionInAudioFunction(
     "set-audio-batch-size".to_string()
+  )
+);
+error_test!(
+  system_entropy_outside_main_failure,
+  CompileErrorKind::CPUExclusiveFunctionInAudioFunction(
+    "system-entropy".to_string()
+  ),
+  CompileErrorKind::CPUExclusiveFunctionInGPUEntryPoint(
+    "system-entropy".to_string()
   )
 );
 error_test!(

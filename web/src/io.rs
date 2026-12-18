@@ -4,8 +4,9 @@ use easl::render_settings::RenderSettings;
 use easl::{
   audio::AudioSource,
   interpreter::{
-    AudioStreamSettings, BufferUpload, DrawGeometry, EvalError, FrameDriver, IOManager, MidiState,
-    StdoutIO, TextureHandle, UserspaceEvalError, WindowEvent,
+    AudioStreamSettings, BufferUpload, DrawGeometry, EvalError, FrameDriver,
+    IOManager, MidiState, StdoutIO, TextureHandle, UserspaceEvalError,
+    WindowEvent,
   },
   thread_sync::AtomicWords,
   window::GpuCore,
@@ -244,6 +245,23 @@ impl IOManager for WebIO {
     settings
       .sample_rate
       .map_or_else(|| self.sample_rate(), |rate| rate as f32)
+  }
+
+  /// Four bytes from the browser's `crypto.getRandomValues`.
+  fn system_entropy(&mut self) -> Result<u32, EvalError> {
+    let mut bytes = [0u8; 4];
+    web_sys::window()
+      .and_then(|window| window.crypto().ok())
+      .and_then(|crypto| {
+        crypto.get_random_values_with_u8_array(&mut bytes).ok()
+      })
+      .ok_or_else(|| {
+        UserspaceEvalError::SystemEntropyUnavailable(
+          "the browser's `crypto` isn't available".into(),
+        )
+        .into()
+      })
+      .map(|_| u32::from_le_bytes(bytes))
   }
 
   fn reset_audio_time(&mut self) {

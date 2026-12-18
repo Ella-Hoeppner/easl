@@ -582,6 +582,7 @@ dependencies = [
  "arc-swap",
  "cpal",
  "fsexp",
+ "getrandom 0.4.3",
  "half",
  "hound",
  "image",

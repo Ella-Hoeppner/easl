@@ -3,8 +3,8 @@ mod common;
 use easl::compiler::core::load_easl_program_from_file;
 use easl::compiler::program::{CompilerTarget, Program};
 use easl::interpreter::{
-  CpuRuntime, EvalError, IOEvent, MidiNoteState, MidiState, StringIO,
-  VmCpuRuntime, run_program_capturing_output_with_runtime,
+  CpuRuntime, EvalError, IOEvent, IOManager, MidiNoteState, MidiState,
+  StdoutIO, StringIO, VmCpuRuntime, run_program_capturing_output_with_runtime,
   run_program_with_runtime,
 };
 use easl::precompiled::PrecompiledProgram;
@@ -219,6 +219,19 @@ cpu_test!(nested_break_while);
 cpu_test!(early_return);
 cpu_test!(return_from_loop);
 cpu_test!(bitwise_ops);
+cpu_test!(system_entropy);
+
+/// The real IO manager's `system-entropy` asks the OS, so its draws differ
+/// (eight equal draws would happen once in 2^224 runs).
+#[test]
+fn system_entropy_asks_the_os() {
+  let mut io = StdoutIO::new();
+  let draws: Vec<u32> = (0..8).map(|_| io.system_entropy().unwrap()).collect();
+  assert!(
+    draws.iter().any(|draw| *draw != draws[0]),
+    "system-entropy returned the same value 8 times: {draws:?}"
+  );
+}
 cpu_test!(reflect);
 cpu_test!(refract);
 cpu_test!(bitcast);

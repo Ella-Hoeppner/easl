@@ -599,8 +599,9 @@ impl Program {
 /// The builtins that read input the program receives while it runs, with
 /// what they read. The sample rates are among them: the audio devices'
 /// rates are known only once the program runs, and the program's own rate
-/// once it has run `set-sample-rate`, if it does.
-const INPUT_BUILTINS: [(&str, &str); 11] = [
+/// once it has run `set-sample-rate`, if it does. System entropy is too:
+/// each thread running the initializers would draw its own.
+const INPUT_BUILTINS: [(&str, &str); 12] = [
   ("audio-time", "the audio clock"),
   ("audio-input", "audio input"),
   ("audio-input-channel-count", "audio input"),
@@ -612,6 +613,7 @@ const INPUT_BUILTINS: [(&str, &str); 11] = [
   ("sample-rate", "the sample rate"),
   ("input-sample-rate", "the sample rate"),
   ("output-sample-rate", "the sample rate"),
+  ("system-entropy", "system entropy"),
 ];
 
 impl TypedExp {

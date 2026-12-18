@@ -245,6 +245,8 @@ pub enum UserspaceEvalError {
   AudioSettingAfterStart(&'static str),
   #[error("`set-sample-rate` was called with 0 Hz; a sample rate is above 0")]
   ZeroSampleRate,
+  #[error("`system-entropy` couldn't get randomness from the system: {0}")]
+  SystemEntropyUnavailable(String),
   #[error("No `@cpu` entry point found")]
   NoCpuEntryPoint,
   #[error("Multiple `@cpu` entry points found, must specify a particular one")]
@@ -941,6 +943,26 @@ fn apply_text_builtin(
   let text = string_arg();
   save_text_file(&text, &string_arg())?;
   Ok(Value::Unit)
+}
+
+/// A random `u32` from the OS's random source: `IOManager::system_entropy`'s
+/// default.
+#[cfg(not(target_arch = "wasm32"))]
+fn os_entropy() -> Result<u32, EvalError> {
+  getrandom::u32().map_err(|error| {
+    UserspaceEvalError::SystemEntropyUnavailable(error.to_string()).into()
+  })
+}
+
+/// wasm has no OS to ask: the web runtime's IO manager asks the browser.
+#[cfg(target_arch = "wasm32")]
+fn os_entropy() -> Result<u32, EvalError> {
+  Err(
+    UserspaceEvalError::SystemEntropyUnavailable(
+      "this IO manager has no source of randomness".into(),
+    )
+    .into(),
+  )
 }
 
 /// Whether `path` is a file: a directory, or anything unreachable, isn't.
@@ -2962,6 +2984,9 @@ fn apply_builtin_fn<IO: IOManager>(
     }
     "set-sample-rate" | "input-sample-rate" | "output-sample-rate" => {
       apply_sample_rate_builtin(&f_name, &args, env)
+    }
+    "system-entropy" => {
+      Ok(Value::Prim(Primitive::U32(env.io.system_entropy()?)))
     }
     "select-midi-output" => {
       let Value::String(name) = &args[0].0 else {
@@ -4991,6 +5016,13 @@ pub trait IOManager: Sized {
   /// thread's next batch. Default: a no-op — only IO managers running an
   /// audio thread have a clock.
   fn reset_audio_time(&mut self) {}
+  /// A fresh random `u32` from the system (`system-entropy`). Default: the
+  /// OS's random source (`getrandom`). Test managers return a fixed
+  /// sequence instead, so goldens stay deterministic, and the web asks the
+  /// browser's `crypto`.
+  fn system_entropy(&mut self) -> Result<u32, EvalError> {
+    os_entropy()
+  }
   /// Sends a MIDI message (its bytes, status first) from the main thread
   /// (the `send-midi-*` builtins). Default: dropped — only `StdoutIO`
   /// reaches real devices, and test managers record the messages instead.
@@ -5545,6 +5577,9 @@ pub struct StringIO {
   /// When set, `midi_state` reports this instead of the trait-default
   /// silence, so tests can pin the MIDI query builtins deterministically.
   pub spoofed_midi: Option<MidiState>,
+  /// How many times `system-entropy` has been called, which is what it
+  /// returns (0, 1, 2, …), keeping goldens deterministic.
+  pub entropy_calls: u32,
 }
 
 impl Default for StringIO {
@@ -5554,6 +5589,7 @@ impl Default for StringIO {
       frame_count: 10,
       frame_index: 0,
       spoofed_midi: None,
+      entropy_calls: 0,
     }
   }
 }
@@ -5567,6 +5603,11 @@ impl StringIO {
 impl IOManager for StringIO {
   fn println(&mut self, s: &str) {
     self.events.push(IOEvent::Print(s.to_string()));
+  }
+
+  fn system_entropy(&mut self) -> Result<u32, EvalError> {
+    self.entropy_calls += 1;
+    Ok(self.entropy_calls - 1)
   }
 
   fn send_midi(&mut self, bytes: &[u8]) {
@@ -5722,6 +5763,9 @@ pub struct CaptureIO {
   /// `screens` after each frame.
   pub screen_size: Option<(u32, u32)>,
   pub screens: Vec<Vec<u8>>,
+  /// How many times `system-entropy` has been called, which is what it
+  /// returns (0, 1, 2, …), like `StringIO`'s.
+  pub entropy_calls: u32,
 }
 
 impl CaptureIO {
@@ -5734,6 +5778,7 @@ impl CaptureIO {
       spoofed_midi: None,
       screen_size: None,
       screens: vec![],
+      entropy_calls: 0,
     }
   }
 }
@@ -5743,6 +5788,11 @@ impl IOManager for CaptureIO {
     self.prints.push(s.to_string());
     self.sync_trace.push(format!("print: {s}"));
     self.inner.println(s);
+  }
+
+  fn system_entropy(&mut self) -> Result<u32, EvalError> {
+    self.entropy_calls += 1;
+    Ok(self.entropy_calls - 1)
   }
 
   fn midi_state(&self) -> MidiState {
@@ -10463,6 +10513,9 @@ fn vm_host_call<IO: IOManager>(
     }
     HostOp::SetAudioBatchSize { frames_slot } => {
       env.set_audio_batch_size(stack[*frames_slot as usize])?;
+    }
+    HostOp::SystemEntropy { dest } => {
+      stack[*dest as usize] = env.io.system_entropy()?;
     }
     HostOp::SetSampleRate { rate_slot } => {
       let rate = stack[*rate_slot as usize];

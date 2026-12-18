@@ -3364,6 +3364,22 @@ fn shader_dispatch_functions() -> Vec<AbstractFunctionSignature> {
       },
       ..Default::default()
     },
+    // `system-entropy` is a fresh random `u32` from the system on every
+    // call (the OS's random source, or the browser's `crypto`), for seeding
+    // a program's own random number generators. Main-thread only: the audio
+    // worklet has no `crypto`, and a system call doesn't belong on the
+    // real-time thread.
+    AbstractFunctionSignature {
+      name: "system-entropy".into(),
+      return_type: AbstractType::Type(Type::U32),
+      implementation: FunctionImplementationKind::Builtin {
+        effect_type: Effect::CPUExclusiveFunction("system-entropy".into())
+          .into(),
+        target_configuration: FunctionTargetConfiguration::Default,
+        target_specific_emulations: HashSet::new(),
+      },
+      ..Default::default()
+    },
     // Real-time audio input, captured from the device selected by
     // `start-listening` (samples roughly in [-1, 1]): `(audio-input)` is
     // the current frame's downmix (the mean of its channels, 0 when nothing

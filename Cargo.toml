@@ -40,8 +40,11 @@ postcard = { version = "1", default-features = false, features = ["alloc"] }
 ffmpeg-sidecar = { version = "2", optional = true }
 
 # The MIDI listener is native-only; the web runtime gets MIDI from Web MIDI.
+# `system-entropy` asks the OS through `getrandom` natively; the web runtime
+# asks the browser's `crypto` itself.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 midir = { version = "0.10", optional = true }
+getrandom = "0.4"
 
 [features]
 window = ["dep:wgpu", "dep:winit", "dep:pollster", "dep:cpal", "dep:midir"]
