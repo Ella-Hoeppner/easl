@@ -223,6 +223,7 @@ mod harness {
     ("cpu/save_wav_roundtrip", "writes a file"),
     ("cpu/text_file_roundtrip", "reads and writes files"),
     ("cpu/file_exists", "reads and writes files"),
+    ("cpu/word_files", "reads and writes files"),
     (
       "cpu/system_entropy",
       "the browser's entropy is real; the native test managers return \

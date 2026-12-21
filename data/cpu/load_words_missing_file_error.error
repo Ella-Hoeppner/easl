@@ -1,0 +1,5 @@
+load-words: failed to read "/nonexistent-easl-test-directory/missing.bin": No such file or directory (os error 2)
+data/cpu/load_words_missing_file_error.easl
+2 | (defn main []
+3 |   (print (load-words "/nonexistent-easl-test-directory/missing.bin")))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

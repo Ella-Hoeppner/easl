@@ -470,6 +470,18 @@ error_test!(
     "writes a file (`save-text`)".to_string()
   ),
   CompileErrorKind::ImpureInitializer(
+    "words".to_string(),
+    "reads a file (`load-words`)".to_string()
+  ),
+  CompileErrorKind::ImpureInitializer(
+    "size".to_string(),
+    "reads a file (`file-size`)".to_string()
+  ),
+  CompileErrorKind::ImpureInitializer(
+    "saved-words".to_string(),
+    "writes a file (`save-words`)".to_string()
+  ),
+  CompileErrorKind::ImpureInitializer(
     "started".to_string(),
     "reads window or input state".to_string()
   ),

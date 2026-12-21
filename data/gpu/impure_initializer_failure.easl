@@ -29,6 +29,16 @@
 (def saved: u32
      (do (save-text "hi" "out.txt") 1u))
 
+(def words: [u32]
+     (load-words "table.bin"))
+
+(def size: u32
+     (file-size "table.bin"))
+
+(def saved-words: u32
+     (do (save-words ~[1u] "out.bin")
+         1u))
+
 (def started: f32
      (window-time))
 

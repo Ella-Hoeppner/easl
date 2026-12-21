@@ -704,8 +704,10 @@ const PURE_CPU_BUILTINS: [&str; 9] = [
 ];
 
 /// The builtins that read files.
-const FILE_READS: [&str; 7] = [
+const FILE_READS: [&str; 9] = [
   "load-text",
+  "load-words",
+  "file-size",
   "load-image",
   "load-wav",
   "load-wav-raw",
@@ -715,7 +717,8 @@ const FILE_READS: [&str; 7] = [
 ];
 
 /// The builtins that write files.
-const FILE_WRITES: [&str; 3] = ["save-text", "save-png", "save-wav"];
+const FILE_WRITES: [&str; 4] =
+  ["save-text", "save-words", "save-png", "save-wav"];
 
 /// What an initializer with `effect` does that a pure one can't, if
 /// anything.

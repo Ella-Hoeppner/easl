@@ -1144,6 +1144,24 @@ pub(crate) enum HostOp {
     path_slot: u16,
     dest: u16,
   },
+  /// `(load-words path)`: reads the file at the runtime string in
+  /// `path_slot` into a fresh `[u32]` at `dest`.
+  LoadWords {
+    path_slot: u16,
+    dest: u16,
+  },
+  /// `(file-size path)`: the size in bytes of the file at the path in
+  /// `path_slot`.
+  FileSize {
+    path_slot: u16,
+    dest: u16,
+  },
+  /// `(save-words words path)`: writes the `[u32]` in `words_slot` to the
+  /// path in `path_slot`.
+  SaveWords {
+    words_slot: u16,
+    path_slot: u16,
+  },
   /// `(file-exists? path)`: whether the path in `path_slot` is a file.
   FileExists {
     path_slot: u16,

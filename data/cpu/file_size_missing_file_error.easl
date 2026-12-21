@@ -1,0 +1,5 @@
+; `file-size` of a file that isn't there is an error, like `load-words` of
+; it: `file-exists?` checks first.
+@cpu
+(defn main []
+  (print (file-size "/nonexistent-easl-test-directory/missing.bin")))

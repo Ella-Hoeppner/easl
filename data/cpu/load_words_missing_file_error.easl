@@ -1,0 +1,3 @@
+@cpu
+(defn main []
+  (print (load-words "/nonexistent-easl-test-directory/missing.bin")))

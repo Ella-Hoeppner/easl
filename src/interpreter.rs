@@ -924,12 +924,21 @@ fn apply_sequence_builtin(
   }
 }
 
-/// Handles `load-text`, `save-text`, and `file-exists?`, split out of
-/// `apply_builtin_fn` for the same reason as `apply_wav_builtin` below.
+/// Handles `load-text`, `save-text`, `file-exists?`, and the raw-word file
+/// builtins, split out of `apply_builtin_fn` for the same reason as
+/// `apply_wav_builtin` below.
 fn apply_text_builtin(
   f_name: &str,
   args: &mut Vec<(Value, Type)>,
 ) -> Result<Value, EvalException> {
+  if f_name == "save-words" {
+    let words = u32_words_from_value(args.remove(0).0);
+    let Value::String(path) = args.remove(0).0 else {
+      panic!("save-words: expected a string path")
+    };
+    save_words_file(&words, &path)?;
+    return Ok(Value::Unit);
+  }
   let mut string_arg = || match args.remove(0).0 {
     Value::String(s) => s,
     _ => panic!("{f_name}: expected a string argument"),
@@ -939,6 +948,17 @@ fn apply_text_builtin(
   }
   if f_name == "file-exists?" {
     return Ok(Value::Prim(Primitive::Bool(file_exists(&string_arg()))));
+  }
+  if f_name == "load-words" {
+    return Ok(Value::Array(
+      load_words_file(&string_arg())?
+        .into_iter()
+        .map(|word| Value::Prim(Primitive::U32(word)))
+        .collect(),
+    ));
+  }
+  if f_name == "file-size" {
+    return Ok(Value::Prim(Primitive::U32(file_size(&string_arg())?)));
   }
   let text = string_arg();
   save_text_file(&text, &string_arg())?;
@@ -970,6 +990,77 @@ fn os_entropy() -> Result<u32, EvalError> {
 /// runtime's `FileExists` host op.
 fn file_exists(path: &str) -> bool {
   PathBuf::from(path).is_file()
+}
+
+/// The bytes of the file at `path`, four to a little-endian word, the last
+/// word padded with zero bytes. Shared by the `load-words` builtin's
+/// tree-walker arm and the VM runtime's `LoadWords` host op.
+fn load_words_file(path: &str) -> Result<Vec<u32>, EvalError> {
+  let bytes = std::fs::read(path).map_err(|e| {
+    UserspaceEvalError::RuntimeError(format!(
+      "load-words: failed to read \"{path}\": {e}"
+    ))
+  })?;
+  Ok(
+    bytes
+      .chunks(4)
+      .map(|chunk| {
+        let mut word = [0u8; 4];
+        word[..chunk.len()].copy_from_slice(chunk);
+        u32::from_le_bytes(word)
+      })
+      .collect(),
+  )
+}
+
+/// The size in bytes of the file at `path`. Shared by the `file-size`
+/// builtin's tree-walker arm and the VM runtime's `FileSize` host op.
+fn file_size(path: &str) -> Result<u32, EvalError> {
+  let metadata = std::fs::metadata(path).map_err(|e| {
+    UserspaceEvalError::RuntimeError(format!(
+      "file-size: failed to read \"{path}\": {e}"
+    ))
+  })?;
+  if !metadata.is_file() {
+    return Err(
+      UserspaceEvalError::RuntimeError(format!(
+        "file-size: \"{path}\" isn't a file"
+      ))
+      .into(),
+    );
+  }
+  u32::try_from(metadata.len()).map_err(|_| {
+    UserspaceEvalError::RuntimeError(format!(
+      "file-size: \"{path}\" is {} bytes, more than a u32 holds",
+      metadata.len()
+    ))
+    .into()
+  })
+}
+
+/// Writes `words` to the file at `path`, four little-endian bytes each,
+/// replacing any file there and creating missing parent directories, like
+/// `save_text_file`. Shared by the `save-words` builtin's tree-walker arm
+/// and the VM runtime's `SaveWords` host op.
+fn save_words_file(words: &[u32], path: &str) -> Result<(), EvalError> {
+  let resolved = PathBuf::from(path);
+  if let Some(parent) = resolved.parent()
+    && !parent.as_os_str().is_empty()
+  {
+    std::fs::create_dir_all(parent).map_err(|e| {
+      UserspaceEvalError::RuntimeError(format!(
+        "save-words: failed to create directory for \"{path}\": {e}"
+      ))
+    })?;
+  }
+  let bytes: Vec<u8> =
+    words.iter().flat_map(|word| word.to_le_bytes()).collect();
+  std::fs::write(&resolved, bytes).map_err(|e| {
+    UserspaceEvalError::RuntimeError(format!(
+      "save-words: failed to write \"{path}\": {e}"
+    ))
+    .into()
+  })
 }
 
 /// The UTF-8 text of the file at `path`. Shared by the `load-text`
@@ -2824,9 +2915,8 @@ fn apply_builtin_fn<IO: IOManager>(
     "load-wav-raw" | "get-wav-sample-rate" | "save-wav" => {
       apply_wav_builtin(&f_name, &mut args)
     }
-    "load-text" | "save-text" | "file-exists?" => {
-      apply_text_builtin(&f_name, &mut args)
-    }
+    "load-text" | "save-text" | "file-exists?" | "load-words"
+    | "save-words" | "file-size" => apply_text_builtin(&f_name, &mut args),
     "load-image" => {
       let Value::String(path) = args.remove(0).0 else {
         panic!("load-image: expected string path argument")
@@ -9520,6 +9610,24 @@ fn save_wav_file(
 
 /// Extracts a runtime `[f32]` value (`Array` of `f32` prims, or a lazily
 /// `ZeroedArray`) into a flat `Vec<f32>` for `save-wav`.
+/// A tree-walker `[u32]` value's words.
+fn u32_words_from_value(value: Value) -> Vec<u32> {
+  match value {
+    Value::Array(elements) => elements
+      .into_iter()
+      .map(|v| {
+        let Value::Prim(Primitive::U32(word)) = v else {
+          panic!("expected a u32 array")
+        };
+        word
+      })
+      .collect(),
+    Value::ZeroedArray { length } => vec![0; length],
+    Value::Uninitialized => vec![],
+    _ => panic!("expected a u32 array"),
+  }
+}
+
 fn f32_samples_from_value(value: Value) -> Vec<f32> {
   match value {
     Value::Array(elements) => elements
@@ -9540,12 +9648,19 @@ fn f32_samples_from_value(value: Value) -> Vec<f32> {
 /// for the `SaveWav` host op. `[f32]` is flat, so its cell is `Words` (f32
 /// bits, stride 1) or a lazily-`Zeroed` run.
 fn vm_heap_f32_samples(heap: &[Option<Arc<HeapCell>>], id: u32) -> Vec<f32> {
+  vm_heap_words(heap, id)
+    .into_iter()
+    .map(f32::from_bits)
+    .collect()
+}
+
+/// The words of a VM runtime-sized array of one-word elements (the heap id
+/// `id`; 0, the empty array, has none).
+fn vm_heap_words(heap: &[Option<Arc<HeapCell>>], id: u32) -> Vec<u32> {
   match heap_index(id).and_then(|i| heap[i].as_ref()) {
     Some(cell) => match &cell.memory {
-      DynMemory::Words(words) => {
-        words.iter().map(|&w| f32::from_bits(w)).collect()
-      }
-      DynMemory::Zeroed { elements } => vec![0.0; *elements as usize],
+      DynMemory::Words(words) => words.to_vec(),
+      DynMemory::Zeroed { elements } => vec![0; *elements as usize],
       DynMemory::Cells(_) => vec![],
     },
     None => vec![],
@@ -10599,6 +10714,32 @@ fn vm_host_call<IO: IOManager>(
       });
       release_heap_id(heap, heap_free, stack[*dest as usize]);
       stack[*dest as usize] = alloc_heap_cell(heap, heap_free, cell);
+    }
+    HostOp::LoadWords { path_slot, dest } => {
+      let path =
+        words_to_string(heap_string_words(heap, stack[*path_slot as usize]));
+      let cell = Arc::new(HeapCell {
+        memory: DynMemory::Words(load_words_file(&path)?),
+        stride: 1,
+      });
+      release_heap_id(heap, heap_free, stack[*dest as usize]);
+      stack[*dest as usize] = alloc_heap_cell(heap, heap_free, cell);
+    }
+    HostOp::FileSize { path_slot, dest } => {
+      let path =
+        words_to_string(heap_string_words(heap, stack[*path_slot as usize]));
+      stack[*dest as usize] = file_size(&path)?;
+    }
+    HostOp::SaveWords {
+      words_slot,
+      path_slot,
+    } => {
+      let path =
+        words_to_string(heap_string_words(heap, stack[*path_slot as usize]));
+      save_words_file(
+        &vm_heap_words(heap, stack[*words_slot as usize]),
+        &path,
+      )?;
     }
     HostOp::LoadText { path_slot, dest } => {
       let path =

@@ -4983,6 +4983,35 @@ impl TypedExp {
         state.emit_host_op(HostOp::LoadText { path_slot, dest });
         Some(Some(dest))
       }
+      "load-words" => {
+        let path_slot = args[0]
+          .compile_to_bytecode(CompilePosition::Value, state)
+          .expect("load-words path produced no value");
+        let dest = state.take_stack_slot(1);
+        state.emit_host_op(HostOp::LoadWords { path_slot, dest });
+        Some(Some(dest))
+      }
+      "file-size" => {
+        let path_slot = args[0]
+          .compile_to_bytecode(CompilePosition::Value, state)
+          .expect("file-size path produced no value");
+        let dest = state.take_stack_slot(1);
+        state.emit_host_op(HostOp::FileSize { path_slot, dest });
+        Some(Some(dest))
+      }
+      "save-words" => {
+        let words_slot = args[0]
+          .compile_to_bytecode(CompilePosition::Value, state)
+          .expect("save-words words produced no value");
+        let path_slot = args[1]
+          .compile_to_bytecode(CompilePosition::Value, state)
+          .expect("save-words path produced no value");
+        state.emit_host_op(HostOp::SaveWords {
+          words_slot,
+          path_slot,
+        });
+        Some(None)
+      }
       "file-exists?" => {
         let path_slot = args[0]
           .compile_to_bytecode(CompilePosition::Value, state)

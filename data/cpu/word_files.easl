@@ -1,0 +1,37 @@
+; `save-words` writes four little-endian bytes per word; `load-words` reads
+; a file's bytes back four to a word, padding the last word with zero
+; bytes; and `file-size` is the exact size in bytes. A format with fields
+; of other widths, or big-endian ones like a TrueType font's, is read from
+; the words with shifts.
+(defn byte-at [words: [u32]
+               i: u32]: u32
+  (& (>> (words (/ i 4u))
+         (* 8u (% i 4u)))
+     255u))
+
+(defn read-u16-big-endian [words: [u32]
+                           i: u32]: u32
+  (| (<< (byte-at words i) 8)
+     (byte-at words (+ i 1u))))
+
+@cpu
+(defn main []
+  (let [words-path "../../out/word_files/words.bin"
+        text-path "../../out/word_files/hello.txt"
+        empty-path "../../out/word_files/empty.txt"]
+    (save-words ~[1u 4294967295u 305419896u]
+                words-path)
+    (print (file-size words-path))
+    (print (load-words words-path))
+    (save-text "hello" text-path)
+    (print (file-size text-path))
+    (let [hello (load-words text-path)]
+      (print hello)
+      (print (byte-at hello 4u))
+      (print (read-u16-big-endian hello 0u)))
+    (save-text "" empty-path)
+    (print (file-size empty-path))
+    (print (length (load-words empty-path)))
+    (save-words ~[]: [u32]
+                empty-path)
+    (print (file-size empty-path))))

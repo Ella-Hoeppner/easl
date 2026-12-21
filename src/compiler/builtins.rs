@@ -3861,6 +3861,37 @@ fn shader_dispatch_functions() -> Vec<AbstractFunctionSignature> {
       },
       ..Default::default()
     },
+    // `load-words` reads a file's raw bytes, four to a word, little-endian
+    // on every platform, the last word padded with zero bytes; `file-size`
+    // gives the exact length in bytes. Formats with fields of other widths
+    // or the other byte order are read from these with shifts.
+    AbstractFunctionSignature {
+      name: "load-words".into(),
+      arg_types: vec![AbstractType::Type(Type::String).owned()],
+      return_type: AbstractType::AbstractArray {
+        size: AbstractArraySize::Unsized,
+        inner_type: AbstractType::Type(Type::U32).into(),
+        source_trace: SourceTrace::empty(),
+      },
+      implementation: FunctionImplementationKind::Builtin {
+        effect_type: Effect::CPUExclusiveFunction("load-words".into()).into(),
+        target_configuration: FunctionTargetConfiguration::Default,
+        target_specific_emulations: HashSet::new(),
+      },
+      ..Default::default()
+    },
+    // `file-size` is the size of the file at a path, in bytes.
+    AbstractFunctionSignature {
+      name: "file-size".into(),
+      arg_types: vec![AbstractType::Type(Type::String).owned()],
+      return_type: AbstractType::Type(Type::U32),
+      implementation: FunctionImplementationKind::Builtin {
+        effect_type: Effect::CPUExclusiveFunction("file-size".into()).into(),
+        target_configuration: FunctionTargetConfiguration::Default,
+        target_specific_emulations: HashSet::new(),
+      },
+      ..Default::default()
+    },
     // `file-exists?` is true for a file, and false for a directory or
     // nothing.
     AbstractFunctionSignature {
@@ -3888,6 +3919,31 @@ fn shader_dispatch_functions() -> Vec<AbstractFunctionSignature> {
         effect_type: vec![
           Effect::FileWrite,
           Effect::CPUExclusiveFunction("save-text".into()),
+        ]
+        .into(),
+        target_configuration: FunctionTargetConfiguration::Default,
+        target_specific_emulations: HashSet::new(),
+      },
+      ..Default::default()
+    },
+    // `save-words` writes its first argument's words to the path in its
+    // second, four little-endian bytes each, the inverse of `load-words`.
+    AbstractFunctionSignature {
+      name: "save-words".into(),
+      arg_types: vec![
+        AbstractType::AbstractArray {
+          size: AbstractArraySize::Unsized,
+          inner_type: AbstractType::Type(Type::U32).into(),
+          source_trace: SourceTrace::empty(),
+        }
+        .owned(),
+        AbstractType::Type(Type::String).owned(),
+      ],
+      return_type: AbstractType::Unit,
+      implementation: FunctionImplementationKind::Builtin {
+        effect_type: vec![
+          Effect::FileWrite,
+          Effect::CPUExclusiveFunction("save-words".into()),
         ]
         .into(),
         target_configuration: FunctionTargetConfiguration::Default,
@@ -4613,6 +4669,9 @@ lazy_static! {
     ("load-video", 0),
     ("load-text", 0),
     ("save-text", 1),
+    ("load-words", 0),
+    ("save-words", 1),
+    ("file-size", 0),
     ("file-exists?", 0),
   ]
   .into_iter()

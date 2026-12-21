@@ -1,0 +1,5 @@
+file-size: failed to read "/nonexistent-easl-test-directory/missing.bin": No such file or directory (os error 2)
+data/cpu/file_size_missing_file_error.easl
+4 | (defn main []
+5 |   (print (file-size "/nonexistent-easl-test-directory/missing.bin")))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
