@@ -9732,8 +9732,6 @@ impl Program {
           .drain(..)
           .collect::<Vec<_>>()
         {
-          state.instructions[fn_dispatch_position as usize].arg_positions[0] =
-            state.finished_functions.len() as u16;
           let f = state
             .ref_arg_functions
             .iter()
@@ -9751,8 +9749,19 @@ impl Program {
               ref_arg_positions.push((i, arg_positions[i]));
             }
           }
-          f.compile_to_bytecode(&name, &mut state, &ref_arg_positions);
-          let bytecode_fn = state.finished_functions.last().unwrap();
+          let key = (name.clone(), ref_arg_positions);
+          let index = match state.ref_arg_specializations.get(&key) {
+            Some(&index) => index,
+            None => {
+              f.compile_to_bytecode(&name, &mut state, &key.1);
+              let index = state.finished_functions.len() - 1;
+              state.ref_arg_specializations.insert(key, index);
+              index
+            }
+          };
+          state.instructions[fn_dispatch_position as usize].arg_positions[0] =
+            index as u16;
+          let bytecode_fn = &state.finished_functions[index];
           for (owned_arg_index, copy_group) in arg_move_positions {
             // The group's sources, sizes, and jump targets were filled at
             // emission; only the destination-relative operands it recorded

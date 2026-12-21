@@ -173,6 +173,7 @@ screen_test!(render_settings_depth);
 screen_test!(render_settings_raster);
 screen_test!(screen_draw_flushes);
 screen_test!(screen_draw_frames);
+screen_test!(screen_compute_before_window);
 screen_test!(screen_fragment_captured_closures);
 screen_test!(screen_vertex_reads_storage_write);
 screen_test!(screen_instanced_draw);

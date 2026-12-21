@@ -1,0 +1,3 @@
+[0u 10u 20u 30u]
+"nothing drawn"
+frame 0: 255 0 0 255

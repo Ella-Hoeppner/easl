@@ -5889,7 +5889,7 @@ pub struct CaptureIO {
   pub spoofed_midi: Option<MidiState>,
   /// Test hook: when set, the window is a texture of this size
   /// (`ScreenTarget::Texture`), and its RGBA8 pixels are recorded in
-  /// `screens` after each frame.
+  /// `screens` after each frame, from the first one that draws to it.
   pub screen_size: Option<(u32, u32)>,
   pub screens: Vec<Vec<u8>>,
   /// How many times `system-entropy` has been called, which is what it
@@ -6198,10 +6198,11 @@ impl IOManager for CaptureIO {
         if let Some(gpu) = driver.io_mut().get_gpu() {
           let mut gpu = gpu.write().unwrap();
           gpu.render_frame(&events);
-          if driver.io_mut().screen_size.is_some() {
-            let (_, _, pixels) = gpu
-              .read_screen()
-              .expect("a captured screen is a screen texture");
+          // The screen texture exists from the first frame that draws to
+          // the screen; frames before it have shown nothing.
+          if driver.io_mut().screen_size.is_some()
+            && let Some((_, _, pixels)) = gpu.read_screen()
+          {
             driver.io_mut().screens.push(pixels);
           }
         }

@@ -249,6 +249,59 @@ fn ref_args_reserve_no_copies() {
   stack_size(70);
 }
 
+/// A function taking a reference is compiled once per storage its reference
+/// binds to, not once per call: calls binding the same variable, directly or
+/// through another function's reference parameter, share one compiled copy.
+/// (A large program compiled a copy per call site, 2054 functions where 369
+/// suffice, and ran out of stack slots.)
+#[test]
+fn ref_specializations_are_shared() {
+  use easl::compiler::core::load_easl_program_from_file_with_lookup_function;
+  let source = "\
+(defn bump [@var @ref x: u32]
+  (+= x 1u))
+
+(defn bump-twice [@var @ref x: u32]
+  (bump x)
+  (bump x))
+
+@cpu
+(defn main []
+  (let [@var a 0u
+        @var b 0u]
+    (bump a)
+    (bump a)
+    (bump-twice a)
+    (bump-twice a)
+    (bump b)
+    (bump-twice b)
+    (print (+ (* 100u a) b))))
+";
+  let (_, program) = load_easl_program_from_file_with_lookup_function(
+    Path::new("./data/vm/let_binding.easl"),
+    |_| Ok(source.to_string()),
+  )
+  .unwrap()
+  .unwrap();
+  let mut program = program.unwrap();
+  let errors = program.validate_raw_program(CompilerTarget::WGSL);
+  assert!(errors.is_empty(), "compile errors: {errors:#?}");
+  common::assert_valid_wgsl(&program);
+  let (_, names) = program.compile_to_bytecode_program_cpu();
+  // Overload separation suffixes the names (`bump_function`).
+  let count = |name: &str| {
+    names
+      .iter()
+      .filter(|n| {
+        n.strip_prefix(name)
+          .is_some_and(|rest| rest.starts_with('_'))
+      })
+      .count()
+  };
+  assert_eq!(count("bump"), 2, "compiled functions: {names:?}");
+  assert_eq!(count("bump-twice"), 2, "compiled functions: {names:?}");
+}
+
 /// Each `concat` allocates its result at exactly the combined length, for
 /// flat arrays, arrays of heap values, and strings.
 #[test]

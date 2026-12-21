@@ -68,13 +68,11 @@ pub(crate) struct IntermediateBytecodeFunction {
 /// length accesses to the same direct region ops (`DynLen`/`DynLoad`/
 /// `DynStore`) as reads of the global itself: true aliasing, no
 /// per-call copy of the array.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum RefArgBinding {
   Slot(u16),
   DynRegion { region: u16, stride: u16 },
 }
-
-impl RefArgBinding {}
 
 /// A write-back recorded while compiling a mutable-position element
 /// lookup, emitted when the enclosing application's arguments and call
@@ -524,6 +522,13 @@ pub(crate) struct BytecodeCompilationState {
   pub(crate) ref_arg_functions: Vec<(Arc<str>, Arc<RwLock<TopLevelFunction>>)>,
   pub(crate) current_function: Option<IntermediateBytecodeFunction>,
   pub(crate) pending_ref_arg_function_usages: Vec<PendingRefFnUsage>,
+  /// Each per-usage ref-arg specialization compiled so far, by function
+  /// and the storage its reference args bind to, with its index in
+  /// `finished_functions`. Usages binding the same storage share one: its
+  /// code depends on nothing else about the call site, and without
+  /// recursion it's never running twice at once.
+  pub(crate) ref_arg_specializations:
+    HashMap<(Arc<str>, Vec<(usize, RefArgBinding)>), usize>,
   pub(crate) pending_frame_fn_usages: Vec<PendingFrameFnUsage>,
   pub(crate) array_mut_ref_store_instructions: Vec<Vec<PendingWriteBack>>,
   /// Lifted-capture records by entry fn name, copied from the validated
@@ -592,6 +597,7 @@ impl BytecodeCompilationState {
       pending_ref_region_params: HashMap::new(),
       ref_arg_functions: vec![],
       pending_ref_arg_function_usages: vec![],
+      ref_arg_specializations: HashMap::new(),
       pending_frame_fn_usages: vec![],
       array_mut_ref_store_instructions: vec![],
       lifted_audio_captures: HashMap::new(),
