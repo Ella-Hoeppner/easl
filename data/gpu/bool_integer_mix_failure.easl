@@ -1,0 +1,6 @@
+; `&` takes two bools or two integers, not one of each.
+@compute
+(defn f []
+  (let [@var x true]
+    (= x (& x 1u))
+    ()))

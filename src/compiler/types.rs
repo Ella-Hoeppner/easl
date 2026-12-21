@@ -2021,6 +2021,9 @@ impl Type {
             || *self == Type::Bool
         }
         TypeConstraintKind::Integer => *self == Type::I32 || *self == Type::U32,
+        TypeConstraintKind::IntegerOrBool => {
+          *self == Type::I32 || *self == Type::U32 || *self == Type::Bool
+        }
         TypeConstraintKind::Function => matches!(self, Type::Function(_)),
         TypeConstraintKind::Enum => matches!(self, Type::Enum(_)),
         TypeConstraintKind::Serializable => self.is_serializable(),
@@ -4017,6 +4020,8 @@ pub(crate) enum TypeConstraintKind {
   Scalar,
   ScalarOrBool,
   Integer,
+  /// An integer or a bool: what `&`, `|`, and `^` take.
+  IntegerOrBool,
   Function,
   /// Any enum (for the builtin enum `==`/`!=`; not writable in source).
   Enum,
@@ -4037,6 +4042,7 @@ impl TypeConstraint {
       TypeConstraintKind::Scalar => "Scalar",
       TypeConstraintKind::ScalarOrBool => "ScalarOrBool",
       TypeConstraintKind::Integer => "Integer",
+      TypeConstraintKind::IntegerOrBool => "IntegerOrBool",
       TypeConstraintKind::Function => "Function",
       TypeConstraintKind::Enum => "Enum",
       TypeConstraintKind::Serializable => "Serializable",
@@ -4058,6 +4064,12 @@ impl TypeConstraint {
   pub fn integer() -> Self {
     Self {
       kind: TypeConstraintKind::Integer,
+      args: vec![],
+    }
+  }
+  pub(crate) fn integer_or_bool() -> Self {
+    Self {
+      kind: TypeConstraintKind::IntegerOrBool,
       args: vec![],
     }
   }
@@ -4091,6 +4103,7 @@ pub(crate) fn parse_type_constraint(
       "Scalar" => Ok(TypeConstraint::scalar()),
       "ScalarOrBool" => Ok(TypeConstraint::scalar_or_bool()),
       "Integer" => Ok(TypeConstraint::integer()),
+      "IntegerOrBool" => Ok(TypeConstraint::integer_or_bool()),
       "Serializable" => Ok(TypeConstraint::serializable()),
       _ => err(TypeConstraintsNotYetSupported, position.into()),
     },

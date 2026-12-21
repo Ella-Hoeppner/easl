@@ -1,0 +1,34 @@
+; `!`, `&`, `|`, `^`, `xor`, `&=`, and `|=` on bools and bool vectors,
+; including into array elements and struct fields, and `&` and `|`
+; evaluating both sides (unlike `&&` and `||`). See
+; data/buffer/bool_vector_ops_gpu.easl for the same operators on the GPU.
+(struct Flags
+  on: vec2b
+  ready: bool)
+
+(defn noisy [value: bool]: bool
+  (print value)
+  value)
+
+@cpu
+(defn main []
+  (let [@var masks [(vec3b true false true)
+                    (vec3b false)]
+        @var flags (Flags (vec2b true false) true)]
+    (print (! (vec4b true false true false)))
+    (print (not true))
+    (print (& true false))
+    (print (| false (vec2b true false)))
+    (print (^ true false))
+    (print (^ (vec3b true)
+              (vec3b true false true)))
+    (print (xor false (vec2b true false)))
+    (print (& (noisy false) (noisy true)))
+    (print (| (noisy true) (noisy false)))
+    (&= (masks 0u)
+        (vec3b true true false))
+    (|= (masks 1u) true)
+    (print masks)
+    (&= flags.on (vec2b false true))
+    (|= flags.ready false)
+    (print flags)))

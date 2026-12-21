@@ -1258,10 +1258,13 @@ fn apply_builtin_fn<IO: IOManager>(
         |prims| Primitive::Bool(prims[0] != prims[1]),
       ))
     }
-    "not" | "!" => match args.remove(0).0.unwrap_primitive() {
-      Primitive::Bool(b) => Ok(Value::Prim(Primitive::Bool(!b))),
-      _ => panic!(),
-    },
+    "not" | "!" => Ok(Value::multi_map_primitive_or_vec_components(
+      &vec![args.remove(0).0],
+      |prims| match prims[0] {
+        Primitive::Bool(b) => Primitive::Bool(!b),
+        _ => panic!("`!` takes bools"),
+      },
+    )),
     "&&" | "||" | "and" | "or" => {
       match (
         args.remove(0).0.unwrap_primitive(),
@@ -1981,8 +1984,17 @@ fn apply_builtin_fn<IO: IOManager>(
     }
     "&" | "&=" | "|" | "|=" | "^" | "^=" | "<<" | "<<=" | ">>" | ">>=" => {
       // A shift's amount is a `u32` whatever the shifted value's type, and
-      // only its low 5 bits count, as in WGSL.
+      // only its low 5 bits count, as in WGSL. `&`, `|`, and `^` also take
+      // bools.
       let operator = |a: &Primitive, b: &Primitive| match (a, b) {
+        (Primitive::Bool(a), Primitive::Bool(b)) => {
+          Value::Prim(Primitive::Bool(match &*f_name {
+            "&" | "&=" => a & b,
+            "|" | "|=" => a | b,
+            "^" => a ^ b,
+            _ => unreachable!(),
+          }))
+        }
         (Primitive::I32(a), Primitive::I32(b)) => {
           Value::Prim(Primitive::I32(match &*f_name {
             "&" | "&=" => a & b,

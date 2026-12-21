@@ -1,0 +1,74 @@
+;* `!`, `&`, `|`, `^` (and `xor`), `&=`, and `|=` on bools and bool vectors,
+   computed on the CPU and in a shader from the same function. `&` and `|`
+   are the component-wise and and or (`&&` and `||` short-circuit, so they
+   take only scalars); a scalar beside a vector applies to every component.
+   The operands come from `inputs`, so nothing is a WGSL constant. *;
+
+(struct Inputs
+  a: vec4b
+  b: vec4b
+  t: bool)
+
+(struct Results
+  inverted: vec4b
+  both: vec4b
+  either: vec4b
+  differ: vec4b
+  differ-xor: vec4b
+  masked: vec4b
+  either-scalar-left: vec4b
+  flipped: vec4b
+  nary: vec4b
+  inverted-pair: vec2b
+  either-triple: vec3b
+  compound: vec4b
+  scalar-and: bool
+  scalar-or: bool
+  any-both: bool
+  all-either: bool)
+
+(var inputs: Inputs)
+
+(var gpu: Results)
+
+(defn combined [n: Inputs]: Results
+  (let [@var c n.a]
+    (&= c n.b)
+    (|= c
+        (vec4b false false false true))
+    (&= c n.t)
+    (|= c (! n.t))
+    (Results (! n.a)
+             (& n.a n.b)
+             (| n.a n.b)
+             (^ n.a n.b)
+             (xor n.a n.b)
+             (& n.a n.t)
+             (| (! n.t) n.a)
+             (^ n.a n.t)
+             (& n.a n.b (vec4b n.t))
+             (not (vec2b n.a.x n.a.z))
+             (| (vec3b n.a.x n.a.y n.a.z)
+                (vec3b (! n.t)))
+             c
+             (& n.t (! n.t))
+             (| n.t (! n.t))
+             (any (& n.a n.b))
+             (all (| n.a n.b)))))
+
+@compute
+@{workgroup-size 1}
+(defn run []
+  (= gpu (combined inputs)))
+
+@cpu
+(defn main []
+  (= inputs
+     (Inputs (vec4b true true false false)
+             (vec4b true false true false)
+             true))
+  (print (combined inputs))
+  (spawn-window (fn []
+                  (dispatch-compute-shader run (vec3u 1u))
+                  (print gpu)
+                  (close-window))))

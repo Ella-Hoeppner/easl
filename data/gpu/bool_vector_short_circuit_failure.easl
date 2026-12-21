@@ -1,0 +1,7 @@
+; `&&` and `||` short-circuit, so they take only scalar bools: `&` and `|`
+; are the component-wise forms.
+@compute
+(defn f []
+  (let [@var x (vec2b true)]
+    (= x (&& x (vec2b false)))
+    ()))

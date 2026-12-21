@@ -1,0 +1,15 @@
+(vec4b false true false true)
+false
+false
+(vec2b true false)
+true
+(vec3b false true false)
+(vec2b true false)
+false
+true
+false
+true
+false
+true
+[(vec3b true false false) (vec3b true true true)]
+(Flags (vec2b false false) true)

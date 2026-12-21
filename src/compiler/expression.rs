@@ -3074,6 +3074,15 @@ impl TypedExp {
                struct's constructor attached in extract_inner_functions)"
             );
           }
+          // WGSL's `^` takes only integers; on bools it's `!=`.
+          let f_str = if target == CompilerTarget::WGSL
+            && f_str == "^"
+            && arg_types.iter().any(|t| t.is_bool_scalar_or_vector())
+          {
+            "!=".to_string()
+          } else {
+            f_str
+          };
           if target == CompilerTarget::WGSL
             && BITWISE_OPERATORS.contains(&f_str.as_str())
           {
@@ -3087,6 +3096,18 @@ impl TypedExp {
                 "{} arguments to assignment op, expected 2",
                 arg_strs.len()
               )
+            }
+          } else if target == CompilerTarget::WGSL
+            && (f_str == "&" || f_str == "|")
+            && arg_types.iter().all(|t| *t == Type::Bool)
+          {
+            // naga's Metal backend turns `bool & bool` into C++'s `&`, an
+            // `int`, which Metal won't narrow back to `bool` in a struct
+            // constructor. `select` evaluates both sides too.
+            if f_str == "&" {
+              format!("select(false, {}, {})", arg_strs[1], arg_strs[0])
+            } else {
+              format!("select({}, true, {})", arg_strs[1], arg_strs[0])
             }
           } else if INFIX_OPS.contains(&f_str.as_str()) {
             if arg_strs.len() == 2 {
@@ -8322,9 +8343,10 @@ impl LiftedArguments {
 
 /// The bitwise operators and their compound assignments, which take a
 /// vector beside a scalar (applying the scalar to every component) where
-/// WGSL doesn't.
-const BITWISE_OPERATORS: [&str; 10] =
-  ["&", "|", "^", "<<", ">>", "&=", "|=", "^=", "<<=", ">>="];
+/// WGSL doesn't; and `!=`, which `xor` on bools (`^`'s alias) compiles to.
+const BITWISE_OPERATORS: [&str; 11] = [
+  "&", "|", "^", "<<", ">>", "&=", "|=", "^=", "<<=", ">>=", "!=",
+];
 
 /// Broadcasts a bitwise operator's scalar operand beside a vector to a
 /// vector of its own type (`v >> vec2<u32>(1u)`), since WGSL requires both

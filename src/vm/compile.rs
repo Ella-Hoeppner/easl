@@ -2527,12 +2527,16 @@ impl BytecodeCompilationState {
       }
 
       // --- Boolean ---
-      "!" | "not" => Some(self.emit_unary(Op::LogicalNot, arg_positions[0])),
-      "xor" => Some(self.emit_binary(
-        Op::IsNotEqualBool,
+      "!" | "not" => Some(self.emit_elementwise_unary(
+        &arg_types[0],
         arg_positions[0],
-        arg_positions[1],
+        |_| Op::LogicalNot,
       )),
+      "xor" => {
+        Some(self.emit_mixed_shape_binary(arg_types, arg_positions, |_| {
+          Op::IsNotEqualBool
+        }))
+      }
 
       // --- Bitwise ---
       "&" | "|" | "^" | "<<" | ">>" => {

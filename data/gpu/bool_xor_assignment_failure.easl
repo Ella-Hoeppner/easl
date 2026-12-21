@@ -1,0 +1,7 @@
+; WGSL has no `^` on bools (`^` on them compiles to `!=`), so there's no
+; `^=` on bools.
+@compute
+(defn f []
+  (let [@var x true]
+    (^= x false)
+    ()))

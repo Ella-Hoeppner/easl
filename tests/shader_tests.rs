@@ -638,6 +638,39 @@ fn shift_operand_failures() {
     );
   }
 }
+/// `&&` and `||` take only scalar bools (`&` and `|` are the component-wise
+/// forms), `^=` takes only integers, and `&` doesn't mix bools and
+/// integers; each error names the operands as written.
+#[test]
+fn bool_operator_failures() {
+  // `&&` has one signature, so a vector operand is a plain mismatch.
+  let errors = compile_shader("bool_vector_short_circuit_failure")
+    .expect_err("bool_vector_short_circuit_failure");
+  assert!(
+    errors.iter().any(|e| matches!(
+      e,
+      CompileErrorKind::IncompatibleTypes(expected, found)
+        if expected.to_string() == "bool" && found.to_string() == "vec2b"
+    )),
+    "bool_vector_short_circuit_failure: {errors:?}"
+  );
+  for (name, argument_types) in [
+    ("bool_xor_assignment_failure", &["bool", "bool"]),
+    ("bool_integer_mix_failure", &["bool", "u32"]),
+  ] {
+    let errors = compile_shader(name).expect_err(name);
+    assert!(
+      errors.iter().any(|e| matches!(
+        e,
+        CompileErrorKind::FunctionArgumentTypesIncompatible { args, .. }
+          if args.iter().map(|arg| arg.to_string()).eq(
+            argument_types.iter().map(|t| t.to_string())
+          )
+      )),
+      "{name}: {errors:?}"
+    );
+  }
+}
 success_test!(bool_varying_vertex_index_call);
 success_test!(generated_bindings);
 /// The compiler's own bindings get the same numbers on every compile:

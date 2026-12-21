@@ -1068,9 +1068,14 @@ pub(crate) fn misc_matrix_functions() -> Vec<AbstractFunctionSignature> {
     .collect()
 }
 
+/// `name` and its compound assignment on integers (and, by `operands` and
+/// `assigned`, bools), scalars and vectors, a scalar beside a vector
+/// applying to every component.
 fn bitwise_functions(
   name: &str,
   associative: bool,
+  operands: TypeConstraint,
+  assigned: TypeConstraint,
 ) -> Vec<AbstractFunctionSignature> {
   let assignment_name: Arc<str> = format!("{}=", name).into();
   vec![
@@ -1078,7 +1083,7 @@ fn bitwise_functions(
       name: name.into(),
       generic_args: vec![(
         "T".into(),
-        GenericArgument::Type(vec![TypeConstraint::integer()]),
+        GenericArgument::Type(vec![operands.clone()]),
         SourceTrace::empty(),
       )],
       arg_types: vec![
@@ -1093,7 +1098,7 @@ fn bitwise_functions(
       name: Arc::clone(&assignment_name),
       generic_args: vec![(
         "T".into(),
-        GenericArgument::Type(vec![TypeConstraint::integer()]),
+        GenericArgument::Type(vec![assigned.clone()]),
         SourceTrace::empty(),
       )],
       arg_types: vec![
@@ -1126,7 +1131,11 @@ fn bitwise_functions(
           },
           generic_args: vec![(
             "T".into(),
-            GenericArgument::Type(vec![TypeConstraint::integer()]),
+            GenericArgument::Type(vec![if assignment_fn {
+              assigned.clone()
+            } else {
+              operands.clone()
+            }]),
             SourceTrace::empty(),
           )],
           arg_types: arg_vecs_or_scalars
@@ -1549,24 +1558,44 @@ fn boolean_functions() -> Vec<AbstractFunctionSignature> {
       associative: true,
       ..Default::default()
     },
-    AbstractFunctionSignature {
-      name: "^".into(),
-      arg_types: vec![
-        AbstractType::Type(Type::Bool).owned(),
-        AbstractType::Type(Type::Bool).owned(),
-      ],
-      return_type: AbstractType::Type(Type::Bool),
-      associative: true,
-      implementation: FunctionImplementationKind::Builtin {
-        effect_type: EffectType::empty(),
-        target_configuration: FunctionTargetConfiguration::AliasedBuiltin(
-          "xor",
-        ),
-        target_specific_emulations: HashSet::new(),
-      },
-      ..Default::default()
-    },
   ]
+}
+
+/// `!`/`not` and `xor` on bool vectors (component-wise; `xor` compiles to
+/// `!=`, which is component-wise on vectors), `xor` with a scalar beside a
+/// vector applying it to every component. `&`, `|`, and `^` take bools
+/// through `bitwise_functions`.
+fn boolean_vector_functions() -> Vec<AbstractFunctionSignature> {
+  let boolean = AbstractType::Type(Type::Bool);
+  let mut signatures = vec![];
+  for vec in [vec2(), vec3(), vec4()] {
+    let booleans = AbstractType::AbstractStruct(
+      vec.generate_monomorphized(vec![Type::Bool]).unwrap().into(),
+    );
+    for name in ["!", "not"] {
+      signatures.push(AbstractFunctionSignature {
+        name: name.into(),
+        arg_types: vec![booleans.clone().owned()],
+        return_type: booleans.clone(),
+        ..Default::default()
+      });
+    }
+    for (left, right) in [
+      (booleans.clone(), booleans.clone()),
+      (booleans.clone(), boolean.clone()),
+      (boolean.clone(), booleans.clone()),
+    ] {
+      let same_shape = left == right;
+      signatures.push(AbstractFunctionSignature {
+        name: "xor".into(),
+        arg_types: vec![left.owned(), right.owned()],
+        return_type: booleans.clone(),
+        associative: same_shape,
+        ..Default::default()
+      });
+    }
+  }
+  signatures
 }
 
 fn bit_manipulation_functions() -> Vec<AbstractFunctionSignature> {
@@ -4585,6 +4614,7 @@ fn builtin_attribute_lookup_functions() -> Vec<AbstractFunctionSignature> {
 pub(crate) fn built_in_functions() -> Vec<AbstractFunctionSignature> {
   let mut signatures = vec![assignment_function()];
   signatures.append(&mut boolean_functions());
+  signatures.append(&mut boolean_vector_functions());
   signatures.append(&mut comparison_functions());
   signatures.append(&mut enum_comparison_functions());
   signatures.append(&mut arithmetic_functions("+", true));
@@ -4596,9 +4626,27 @@ pub(crate) fn built_in_functions() -> Vec<AbstractFunctionSignature> {
   signatures.append(&mut inversion_functions());
   signatures.append(&mut matrix_arithmetic_functions());
   signatures.append(&mut misc_matrix_functions());
-  signatures.append(&mut bitwise_functions("&", true));
-  signatures.append(&mut bitwise_functions("|", true));
-  signatures.append(&mut bitwise_functions("^", true));
+  signatures.append(&mut bitwise_functions(
+    "&",
+    true,
+    TypeConstraint::integer_or_bool(),
+    TypeConstraint::integer_or_bool(),
+  ));
+  signatures.append(&mut bitwise_functions(
+    "|",
+    true,
+    TypeConstraint::integer_or_bool(),
+    TypeConstraint::integer_or_bool(),
+  ));
+  // WGSL has no `^` on bools: emission writes `!=` for them, which an
+  // assignment can't use without evaluating its target twice, so `^=`
+  // takes only integers.
+  signatures.append(&mut bitwise_functions(
+    "^",
+    true,
+    TypeConstraint::integer_or_bool(),
+    TypeConstraint::integer(),
+  ));
   signatures.append(&mut shift_functions(">>"));
   signatures.append(&mut shift_functions("<<"));
   signatures.append(&mut multi_signature_vec_constructors(4));
