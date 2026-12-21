@@ -116,6 +116,52 @@ fn assert_errors(name: &str, expected: &[CompileErrorKind]) {
   }
 }
 
+/// An unbound name is reported once, and the expressions whose types are
+/// unknown only because of it aren't reported as `CouldntInferTypes`; an
+/// unrelated expression beside them still is. The error kinds alone can't
+/// show which expressions were reported, so this compares each error's
+/// source text.
+#[test]
+fn unbound_name_dependents_failure() {
+  let path = "./data/gpu/unbound_name_dependents_failure.easl";
+  let source = fs::read_to_string(path).unwrap();
+  let Ok(Ok(Err((_, error_log)))) = compile_easl_file_to_wgsl(Path::new(path))
+  else {
+    panic!("expected compile errors")
+  };
+  let mut actual: Vec<(String, String)> = error_log
+    .errors
+    .iter()
+    .map(|error| {
+      let span = error
+        .source_trace
+        .primary_position
+        .as_ref()
+        .unwrap()
+        .span
+        .clone();
+      (error.kind.to_string(), source[span].to_string())
+    })
+    .collect();
+  actual.sort();
+  let mut expected: Vec<(String, String)> = [
+    ("Unbound name: `abc`", "abc"),
+    ("Unbound name: `abc`", "abc"),
+    ("Unbound name: `abc`", "abc.x"),
+    ("Unbound name: `abc`", "abc.xy"),
+    ("Unbound name: `frobnicate`", "frobnicate"),
+    ("Couldn't infer types", "(zeroed-array)"),
+    ("Couldn't infer types", "zeroed-array"),
+    ("Couldn't infer types", "unrelated"),
+    ("Couldn't infer types", "print"),
+  ]
+  .into_iter()
+  .map(|(kind, text)| (kind.to_string(), text.to_string()))
+  .collect();
+  expected.sort();
+  assert_eq!(actual, expected);
+}
+
 macro_rules! success_test {
   ($name:ident) => {
     #[test]
@@ -1184,8 +1230,7 @@ error_test!(
 );
 error_test!(
   module_use_annotation_private_failure,
-  CompileErrorKind::UnboundName("secret".into()),
-  CompileErrorKind::CouldntInferTypes
+  CompileErrorKind::UnboundName("secret".into())
 );
 error_test!(
   use_annotation_on_defn_failure,
@@ -2194,6 +2239,5 @@ error_test!(
 );
 error_test!(
   unbound_name_in_generic_variant_failure,
-  CompileErrorKind::UnboundName("g".into()),
-  CompileErrorKind::CouldntInferTypes
+  CompileErrorKind::UnboundName("g".into())
 );

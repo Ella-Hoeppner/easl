@@ -3792,9 +3792,35 @@ impl TypedExp {
   /// overload, which explains them).
   pub(crate) fn find_untyped(&mut self) -> Vec<CompileError> {
     let mut untyped = vec![];
+    // Overload sets and literals left choosing because a sibling in their
+    // application is unknown from an error (`+` beside an unbound name, a
+    // literal passed to an unbound function), by address.
+    let mut explained: HashSet<*const TypedExp> = HashSet::new();
     self
       .walk_mut::<()>(&mut |exp| {
-        if !exp.data.is_fully_known() {
+        if let Application(f, args) = &exp.kind {
+          let parts = || std::iter::once(&**f).chain(args.iter());
+          if parts().any(|part| {
+            !part.data.check_is_fully_known()
+              && part.data.unknown_only_from_errors()
+          }) {
+            explained.extend(
+              parts()
+                .filter(|part| {
+                  part
+                    .data
+                    .with_dereferenced(|t| matches!(t, TypeState::OneOf(_)))
+                })
+                .map(|part| part as *const TypedExp),
+            );
+          }
+        }
+        // An expression that only errors keep from being known is
+        // explained by those errors.
+        if !exp.data.is_fully_known()
+          && !exp.data.unknown_only_from_errors()
+          && !explained.contains(&(&*exp as *const TypedExp))
+        {
           let kind = match (&exp.kind, &exp.data.kind) {
             (Name(name), TypeState::OneOf(candidates))
               if candidates.len() > 1
@@ -4047,9 +4073,7 @@ impl TypedExp {
     };
     if self.data.already_constrained_against_signatures
       || !ctx.program.names_functions(name)
-      || !self
-        .data
-        .with_dereferenced(|typestate| matches!(typestate, TypeState::Unknown))
+      || !self.data.is_unknown()
     {
       return false;
     }
@@ -4104,6 +4128,11 @@ impl TypedExp {
             UnboundName(display_name(name).to_string()),
             self.source_trace.clone(),
           ));
+          if self.data.is_unknown() {
+            self.data.with_dereferenced_mut(|typestate| {
+              *typestate = TypeState::UnknownFromError
+            });
+          }
         }
         self.data.is_globally_bound = ctx.is_globally_bound(name);
         if let Some(ownership) = ctx.get_variable_ownership(name) {
@@ -4225,6 +4254,40 @@ impl TypedExp {
         }
         anything_changed |= f.give_overloads_accepting(args, ctx);
         anything_changed |= f.propagate_types_inner(ctx, errors);
+        // A call whose result isn't known yet, given an argument that's
+        // unknown from an error, may be waiting on that argument (to pick
+        // an overload, or to fill a generic), so its result is unknown from
+        // the error too.
+        if args.iter().any(|arg| {
+          arg
+            .data
+            .with_dereferenced(|t| matches!(t, TypeState::UnknownFromError))
+        }) {
+          anything_changed |= self.data.constrain(
+            &TypeState::UnknownFromError,
+            &self.source_trace,
+            errors,
+          );
+        }
+        // Calling an unbound function: its result, and arguments nothing
+        // else gives a type, are unknown from that error.
+        if f
+          .data
+          .with_dereferenced(|t| matches!(t, TypeState::UnknownFromError))
+        {
+          anything_changed |= self.data.constrain(
+            &TypeState::UnknownFromError,
+            &self.source_trace,
+            errors,
+          );
+          for arg in args.iter_mut() {
+            anything_changed |= arg.data.constrain(
+              &TypeState::UnknownFromError,
+              &arg.source_trace,
+              errors,
+            );
+          }
+        }
         if !matches!(&f.kind, Name(_)) {
           let mut options = vec![
             Type::Function(Box::new(FunctionSignature {
@@ -4381,6 +4444,17 @@ impl TypedExp {
           Accessor::Field(field_name) => {
             let mut anything_changed =
               subexp.propagate_types_inner(ctx, errors);
+            // A field of a value that's unknown from an error is too.
+            if subexp
+              .data
+              .with_dereferenced(|t| matches!(t, TypeState::UnknownFromError))
+            {
+              anything_changed |= self.data.constrain(
+                &TypeState::UnknownFromError,
+                &self.source_trace,
+                errors,
+              );
+            }
             if let Known(t) = &mut subexp.data.kind {
               if let Type::Struct(s) = t {
                 if let Some(x) =
@@ -4420,16 +4494,30 @@ impl TypedExp {
             // too, so later passes won't revisit the derivation.
             let mut anything_changed =
               subexp.propagate_types_inner(ctx, errors);
-            anything_changed |= subexp.data.constrain(
-              &swizzle_accessed_possibilities(fields).kind,
-              &self.source_trace,
-              errors,
-            );
-            anything_changed |= self.data.constrain(
-              &swizzle_accessor_typestate(&subexp.data, fields).kind,
-              &self.source_trace,
-              errors,
-            );
+            // A swizzle of a value that's unknown from an error is too, and
+            // narrowing the value to the vectors the swizzle allows would
+            // lose that.
+            if subexp
+              .data
+              .with_dereferenced(|t| matches!(t, TypeState::UnknownFromError))
+            {
+              anything_changed |= self.data.constrain(
+                &TypeState::UnknownFromError,
+                &self.source_trace,
+                errors,
+              );
+            } else {
+              anything_changed |= subexp.data.constrain(
+                &swizzle_accessed_possibilities(fields).kind,
+                &self.source_trace,
+                errors,
+              );
+              anything_changed |= self.data.constrain(
+                &swizzle_accessor_typestate(&subexp.data, fields).kind,
+                &self.source_trace,
+                errors,
+              );
+            }
             self.data.subtree_fully_typed = subexp.data.subtree_fully_typed;
             anything_changed
           }

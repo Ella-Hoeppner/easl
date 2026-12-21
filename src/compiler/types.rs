@@ -3056,6 +3056,32 @@ impl Type {
       _ => true,
     }
   }
+  /// `check_is_fully_known`, counting `TypeState::UnknownFromError` parts
+  /// as known (see `TypeState::unknown_only_from_errors`).
+  pub(crate) fn unknown_only_from_errors(&self) -> bool {
+    match self {
+      Type::Struct(s) => s
+        .fields
+        .iter()
+        .all(|field| field.field_type.unknown_only_from_errors()),
+      Type::Enum(e) => e
+        .variants
+        .iter()
+        .all(|variant| variant.inner_type.unknown_only_from_errors()),
+      Type::Function(signature) | Type::BoxedFunction(signature) => {
+        signature.return_type.unknown_only_from_errors()
+          && signature
+            .args
+            .iter()
+            .all(|(arg, _)| arg.var_type.unknown_only_from_errors())
+      }
+      Type::Array(size, inner_type) => {
+        size.as_ref().is_some_and(|s| s.is_resolved())
+          && inner_type.unknown_only_from_errors()
+      }
+      _ => true,
+    }
+  }
   pub(crate) fn is_attributable(&self) -> bool {
     match self {
       Type::F32 | Type::I32 | Type::U32 | Type::Bool => true,
@@ -3366,6 +3392,12 @@ impl ExpTypeInfo {
 #[derive(Debug, Clone)]
 pub enum TypeState {
   Unknown,
+  /// Unknown because of an error already reported: an unbound name's type
+  /// starts here, and inference passes it on wherever it would pass on
+  /// `Unknown`. It behaves exactly like `Unknown` otherwise; it only lets
+  /// `find_untyped` leave out the expressions that error already explains,
+  /// rather than reporting each as `CouldntInferTypes`.
+  UnknownFromError,
   OneOf(Vec<Type>),
   Known(Type),
   UnificationVariable(Arc<RwLock<TypeState>>),
@@ -3380,6 +3412,7 @@ impl PartialEq for TypeState {
     self.with_dereferenced(|a| {
       other.with_dereferenced(|b| match (a, b) {
         (TypeState::Unknown, TypeState::Unknown) => true,
+        (TypeState::UnknownFromError, TypeState::UnknownFromError) => true,
         (TypeState::OneOf(a), TypeState::OneOf(b)) => a == b,
         (TypeState::Known(a), TypeState::Known(b)) => a == b,
         (TypeState::UnificationVariable(_), _)
@@ -3400,7 +3433,7 @@ impl TypeState {
     visit: &mut impl FnMut(&mut FunctionSignature),
   ) {
     match self {
-      TypeState::Unknown => {}
+      TypeState::Unknown | TypeState::UnknownFromError => {}
       TypeState::OneOf(types) => {
         for t in types.iter_mut() {
           t.for_each_function_signature_mut(visit);
@@ -3434,6 +3467,22 @@ impl TypeState {
       } else {
         false
       }
+    })
+  }
+  /// Whether this state is `Unknown` or `UnknownFromError`.
+  pub(crate) fn is_unknown(&self) -> bool {
+    self.with_dereferenced(|typestate| {
+      matches!(typestate, TypeState::Unknown | TypeState::UnknownFromError)
+    })
+  }
+  /// Whether every part of this type that isn't known is
+  /// `UnknownFromError`: whether fixing the errors it depends on would be
+  /// all it takes to know it.
+  pub(crate) fn unknown_only_from_errors(&self) -> bool {
+    self.with_dereferenced(|typestate| match typestate {
+      TypeState::UnknownFromError => true,
+      TypeState::Known(t) => t.unknown_only_from_errors(),
+      _ => false,
     })
   }
   pub(crate) fn unwrap_known(&self) -> Type {
@@ -3535,7 +3584,9 @@ impl TypeState {
           t.snapshot_nested_type_states();
         }
       }
-      TypeState::Unknown | TypeState::UnificationVariable(_) => {}
+      TypeState::Unknown
+      | TypeState::UnknownFromError
+      | TypeState::UnificationVariable(_) => {}
     }
     *self = resolved;
   }
@@ -3543,8 +3594,8 @@ impl TypeState {
     use TypeState::*;
     a.with_dereferenced(|a| {
       b.with_dereferenced(|b| match (a, b) {
-        (Unknown, _) => true,
-        (_, Unknown) => true,
+        (Unknown | UnknownFromError, _) => true,
+        (_, Unknown | UnknownFromError) => true,
         (UnificationVariable(_), _) => unreachable!(),
         (_, UnificationVariable(_)) => unreachable!(),
         (Known(a), Known(b)) => a.compatible(b),
@@ -3571,7 +3622,14 @@ impl TypeState {
           (TypeState::UnificationVariable(_), _)
           | (_, TypeState::UnificationVariable(_)) => unreachable!(),
           (_, TypeState::Unknown) => false,
-          (TypeState::Unknown, _) => {
+          // An unknown type meeting one that's unknown from an error is
+          // unknown from it too; any other state already says more.
+          (TypeState::Unknown, TypeState::UnknownFromError) => {
+            *this = TypeState::UnknownFromError;
+            true
+          }
+          (_, TypeState::UnknownFromError) => false,
+          (TypeState::Unknown | TypeState::UnknownFromError, _) => {
             std::mem::swap(this, &mut other.clone());
             true
           }
@@ -3741,8 +3799,10 @@ impl TypeState {
   ) -> bool {
     if matches!(
       other,
-      TypeState::Unknown | TypeState::UnificationVariable(_)
-    ) || !self.with_dereferenced(|this| matches!(this, TypeState::Unknown))
+      TypeState::Unknown
+        | TypeState::UnknownFromError
+        | TypeState::UnificationVariable(_)
+    ) || !self.with_dereferenced(|this| this.is_unknown())
     {
       return self.constrain(&other, source_trace, errors);
     }
@@ -3914,7 +3974,7 @@ impl TypeState {
           false
         }
       },
-      TypeState::Unknown => false,
+      TypeState::Unknown | TypeState::UnknownFromError => false,
       TypeState::UnificationVariable(_) => unreachable!(),
     })
   }
@@ -4770,7 +4830,7 @@ pub enum TypeStateDescription {
 impl From<TypeState> for TypeStateDescription {
   fn from(typestate: TypeState) -> Self {
     typestate.with_dereferenced(|typestate| match typestate {
-      TypeState::Unknown => Self::Unknown,
+      TypeState::Unknown | TypeState::UnknownFromError => Self::Unknown,
       TypeState::OneOf(items) => {
         Self::OneOf(items.iter().cloned().map(TypeDescription::from).collect())
       }

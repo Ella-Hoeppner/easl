@@ -170,7 +170,6 @@ import_error_test!(
 import_error_test!(
   importer_invisible,
   CompileErrorKind::UnboundName("tint".into()),
-  CompileErrorKind::CouldntInferTypes,
 );
 import_error_test!(
   inline_mod_conflict,

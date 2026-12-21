@@ -1,0 +1,20 @@
+;* An unbound name is reported once, and nothing whose type is unknown
+   only because of it is reported as "Couldn't infer types": its value,
+   what's computed from it, overloads and literals beside it, and what an
+   unbound function returns. An unrelated expression whose type can't be
+   inferred is still reported, even beside one. *;
+
+@cpu
+(defn main []
+  (let [a abc
+        b (+ abc 1)
+        c abc.x
+        d abc.xy
+        e (frobnicate 1)
+        unrelated (zeroed-array)]
+    (print a)
+    (print b)
+    (print c)
+    (print d)
+    (print e)
+    (print unrelated)))

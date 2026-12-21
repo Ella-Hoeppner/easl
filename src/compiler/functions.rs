@@ -1543,8 +1543,7 @@ impl FunctionSignature {
               // unknown one is the vector.
               let changed = match &scalar {
                 Some(scalar)
-                  if !args[i]
-                    .with_dereferenced(|t| matches!(t, TypeState::Unknown))
+                  if !args[i].is_unknown()
                     && may_be_scalar_operand(args[i], scalar) =>
                 {
                   if TypeState::are_compatible(args[i], arg_type) {
