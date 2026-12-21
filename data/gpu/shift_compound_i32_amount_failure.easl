@@ -1,0 +1,7 @@
+; A compound shift's amount is a `u32` too.
+@compute
+(defn f []
+  (let [@var x -8i
+        @var v (vec2i 1i)]
+    (>>= x 1i)
+    ()))

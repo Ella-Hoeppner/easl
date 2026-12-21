@@ -1,0 +1,8 @@
+; A compound shift can't shift a scalar by a vector: the scalar would have
+; to become one.
+@compute
+(defn f []
+  (let [@var x 1u
+        @var v (vec2u 1u)]
+    (<<= x v)
+    ()))

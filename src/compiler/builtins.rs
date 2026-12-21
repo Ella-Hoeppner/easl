@@ -1162,6 +1162,81 @@ fn bitwise_functions(
   .collect()
 }
 
+/// `<<` and `>>` (and `<<=`, `>>=`): any integer scalar or vector shifted
+/// by a `u32` amount, or a `vecNu` of amounts for a `vecN` (WGSL's rule).
+/// A scalar beside a vector applies to every component, as with the other
+/// bitwise operators (WGSL emission broadcasts it); the result has the
+/// shifted value's element type.
+fn shift_functions(name: &str) -> Vec<AbstractFunctionSignature> {
+  let assignment_name: Arc<str> = format!("{name}=").into();
+  let integer_generic = || {
+    vec![(
+      "T".into(),
+      GenericArgument::Type(vec![TypeConstraint::integer()]),
+      SourceTrace::empty(),
+    )]
+  };
+  let amount = AbstractType::Type(Type::U32);
+  let mut signatures = vec![
+    AbstractFunctionSignature {
+      name: name.into(),
+      generic_args: integer_generic(),
+      arg_types: vec![
+        AbstractType::Generic("T".into()).owned(),
+        amount.clone().owned(),
+      ],
+      return_type: AbstractType::Generic("T".into()),
+      ..Default::default()
+    },
+    AbstractFunctionSignature {
+      name: Arc::clone(&assignment_name),
+      generic_args: integer_generic(),
+      arg_types: vec![
+        (
+          AbstractType::Generic("T".into()),
+          Ownership::MutableReference,
+        ),
+        amount.clone().owned(),
+      ],
+      return_type: AbstractType::Type(Type::Unit),
+      ..Default::default()
+    },
+  ];
+  for vec in [vec2(), vec3(), vec4()] {
+    let amounts = AbstractType::AbstractStruct(
+      vec.generate_monomorphized(vec![Type::U32]).unwrap().into(),
+    );
+    let values = AbstractType::AbstractStruct(Arc::new(vec));
+    let scalar = AbstractType::Generic("T".into());
+    for (value, shift) in [
+      (values.clone(), amounts.clone()),
+      (values.clone(), amount.clone()),
+      (scalar, amounts.clone()),
+    ] {
+      signatures.push(AbstractFunctionSignature {
+        name: name.into(),
+        generic_args: integer_generic(),
+        arg_types: vec![value.owned(), shift.owned()],
+        return_type: values.clone(),
+        ..Default::default()
+      });
+    }
+    for shift in [amounts, amount.clone()] {
+      signatures.push(AbstractFunctionSignature {
+        name: Arc::clone(&assignment_name),
+        generic_args: integer_generic(),
+        arg_types: vec![
+          (values.clone(), Ownership::MutableReference),
+          shift.owned(),
+        ],
+        return_type: AbstractType::Type(Type::Unit),
+        ..Default::default()
+      });
+    }
+  }
+  signatures
+}
+
 fn trigonometry_functions() -> Vec<AbstractFunctionSignature> {
   [
     ("atan2", 2),
@@ -4468,8 +4543,8 @@ pub(crate) fn built_in_functions() -> Vec<AbstractFunctionSignature> {
   signatures.append(&mut bitwise_functions("&", true));
   signatures.append(&mut bitwise_functions("|", true));
   signatures.append(&mut bitwise_functions("^", true));
-  signatures.append(&mut bitwise_functions(">>", false));
-  signatures.append(&mut bitwise_functions("<<", false));
+  signatures.append(&mut shift_functions(">>"));
+  signatures.append(&mut shift_functions("<<"));
   signatures.append(&mut multi_signature_vec_constructors(4));
   signatures.append(&mut multi_signature_vec_constructors(3));
   signatures.append(&mut multi_signature_vec_constructors(2));

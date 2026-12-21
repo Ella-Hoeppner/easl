@@ -219,6 +219,7 @@ cpu_test!(nested_break_while);
 cpu_test!(early_return);
 cpu_test!(return_from_loop);
 cpu_test!(bitwise_ops);
+cpu_test!(shift_operands);
 cpu_test!(system_entropy);
 
 /// The real IO manager's `system-entropy` asks the OS, so its draws differ

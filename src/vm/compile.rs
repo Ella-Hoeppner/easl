@@ -1525,8 +1525,10 @@ impl BytecodeCompilationState {
         arg_positions[1],
         n,
       ),
-      (None, Some((n, e))) => self.emit_fanout_binary_scalar_lhs(
-        op_for(&e),
+      // The scalar's type, not the vector's: a shift's amount (`u32`) can
+      // differ from the shifted value's type.
+      (None, Some((n, _))) => self.emit_fanout_binary_scalar_lhs(
+        op_for(&arg_types[0]),
         arg_positions[0],
         arg_positions[1],
         n,

@@ -8,5 +8,5 @@
   (print (& 6i 3i))
   (print (| 6i 3i))
   (print (^ 6i 3i))
-  (print (<< 1i 4i))
-  (print (>> 16i 2i)))
+  (print (<< 1i 4u))
+  (print (>> 16i 2u)))

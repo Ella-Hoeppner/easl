@@ -1,0 +1,96 @@
+;* Shifts and the other bitwise operators in every shape, computed on the CPU
+   and in a shader from the same function. A shift's amount is a `u32` (or a
+   `vecNu` for a vector) whatever the shifted value's type, only its low 5
+   bits count, and `>>` keeps an `i32`'s sign. A scalar beside a vector
+   applies to every component, which WGSL emission broadcasts. The operands
+   come from `inputs`, so no shift is a WGSL constant expression. *;
+
+(struct Inputs
+  neg: i32
+  pos: i32
+  big: u32
+  one: u32
+  wide: u32
+  top: u32)
+
+(struct Shifted
+  i32s: [6: i32]
+  u32s: [4: u32]
+  by-vector: vec2i
+  by-scalar: vec3i
+  masked: vec4i
+  scalar-by-vector: vec3i
+  signed-scalar-by-vector: vec3i
+  unsigned-by-vector: vec2u
+  literal-amount: vec4u
+  compound-scalar: i32
+  compound-vector: vec2i
+  compound-unsigned: vec3u
+  and-scalar: vec2u
+  or-scalar-lhs: vec3u
+  xor-scalar: vec2i
+  compound-bitwise: vec4u)
+
+(var inputs: Inputs)
+
+(var gpu: Shifted)
+
+(defn shifted [n: Inputs]: Shifted
+  (let [@var compound-scalar n.neg
+        @var compound-vector (vec2i n.neg n.pos)
+        @var compound-unsigned (vec3u n.big)
+        @var compound-bitwise (vec4u 15u)]
+    (>>= compound-scalar n.one)
+    (<<= compound-scalar 2)
+    (<<= compound-vector n.one)
+    (>>= compound-vector
+         (vec2u n.one 2u))
+    (>>= compound-unsigned n.wide)
+    (<<= compound-unsigned
+         (vec3u 0u n.one 2u))
+    (&= compound-bitwise 6u)
+    (|= compound-bitwise
+        (vec4u 1u 0u 1u 0u))
+    (^= compound-bitwise n.one)
+    (Shifted [(>> n.neg n.one)
+              (<< n.neg n.one)
+              (>> n.neg 1)
+              (<< n.pos n.top)
+              (>> (<< n.pos n.top) n.top)
+              (>> n.neg n.wide)]
+             [(>> n.big n.one)
+              (<< n.big n.one)
+              (>> n.big n.wide)
+              (<< n.one 31)]
+             (>> (vec2i n.neg n.pos)
+                 (vec2u n.one n.one))
+             (<< (vec3i n.neg n.pos n.neg)
+                 n.one)
+             (>> (vec4i n.neg)
+                 (vec4u 0u n.one 2u n.wide))
+             (<< n.pos (vec3u n.one 2u 3u))
+             (>> n.neg (vec3u n.one 2u n.wide))
+             (>> n.big (vec2u n.one n.wide))
+             (<< (vec4u n.one) 4)
+             compound-scalar
+             compound-vector
+             compound-unsigned
+             (& (vec2u n.big n.one) n.one)
+             (| n.one (vec3u 2u 4u 8u))
+             (^ (vec2i n.neg n.pos) -1i)
+             compound-bitwise)))
+
+@compute
+@{workgroup-size 1}
+(defn run []
+  (= gpu (shifted inputs)))
+
+@cpu
+(defn main []
+  (= inputs
+     (Inputs -8i 1i 2147483649u 1u 33u 31u))
+  (print (shifted inputs))
+  (spawn-window (fn []
+                  (dispatch-compute-shader run (vec3u 1u))
+                  (print gpu)
+                  (close-window))))

@@ -1,0 +1,7 @@
+; A vector's shift amounts are a `vecNu`.
+@compute
+(defn f []
+  (let [@var x 1u
+        @var v (vec2u 4u)]
+    (= v (<< v (vec2i 1i)))
+    ()))

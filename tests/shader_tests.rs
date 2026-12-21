@@ -589,6 +589,43 @@ fn nary_user_overload_failures() {
     );
   }
 }
+/// A shift takes an integer scalar or vector, and a `u32` amount (a `vecNu`
+/// of the same size for a vector); the error names the operands as written.
+#[test]
+fn shift_operand_failures() {
+  for (name, argument_types) in [
+    ("shift_i32_amount_failure", &["i32", "i32"]),
+    ("shift_signed_vector_amount_failure", &["vec2u", "vec2i"]),
+    ("shift_vector_size_mismatch_failure", &["vec2i", "vec3u"]),
+    ("shift_float_failure", &["f32", "u32"]),
+    ("shift_compound_i32_amount_failure", &["i32", "i32"]),
+    (
+      "shift_compound_vector_into_scalar_failure",
+      &["u32", "vec2u"],
+    ),
+  ] {
+    let errors = compile_shader(name).expect_err(name);
+    assert!(
+      errors.iter().any(|e| matches!(
+        e,
+        CompileErrorKind::FunctionArgumentTypesIncompatible { args, .. }
+          if args.iter().map(|arg| arg.to_string()).eq(
+            argument_types.iter().map(|t| t.to_string())
+          )
+      )),
+      "{name}: {errors:?}"
+    );
+    assert!(
+      errors.iter().all(|e| matches!(
+        e,
+        CompileErrorKind::FunctionArgumentTypesIncompatible { .. }
+          | CompileErrorKind::CouldntInferTypes
+          | CompileErrorKind::IncompatibleTypes(..)
+      )),
+      "{name}: {errors:?}"
+    );
+  }
+}
 success_test!(bool_varying_vertex_index_call);
 success_test!(generated_bindings);
 /// The compiler's own bindings get the same numbers on every compile:

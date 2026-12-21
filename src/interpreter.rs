@@ -1889,12 +1889,19 @@ fn apply_builtin_fn<IO: IOManager>(
       }))
     }
     "&" | "&=" | "|" | "|=" | "^" | "^=" | "<<" | "<<=" | ">>" | ">>=" => {
+      // A shift's amount is a `u32` whatever the shifted value's type, and
+      // only its low 5 bits count, as in WGSL.
       let operator = |a: &Primitive, b: &Primitive| match (a, b) {
         (Primitive::I32(a), Primitive::I32(b)) => {
           Value::Prim(Primitive::I32(match &*f_name {
             "&" | "&=" => a & b,
             "|" | "|=" => a | b,
             "^" | "^=" => a ^ b,
+            _ => unreachable!(),
+          }))
+        }
+        (Primitive::I32(a), Primitive::U32(b)) => {
+          Value::Prim(Primitive::I32(match &*f_name {
             "<<" | "<<=" => a << (b & 31),
             ">>" | ">>=" => a >> (b & 31),
             _ => unreachable!(),

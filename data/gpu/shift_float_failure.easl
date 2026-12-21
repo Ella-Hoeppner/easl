@@ -1,0 +1,7 @@
+; Only integers shift.
+@compute
+(defn f []
+  (let [@var x 1.
+        @var v (vec2f 1.)]
+    (= x (>> x 1u))
+    ()))

@@ -1,0 +1,7 @@
+; A vector's shift amounts are a vector of the same size.
+@compute
+(defn f []
+  (let [@var x 1u
+        @var v (vec2i 4i)]
+    (= v (>> v (vec3u 1u)))
+    ()))

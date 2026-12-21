@@ -1,0 +1,31 @@
+; Shift amounts written as literals and stored in places. An amount is a
+; `u32` (an unsuffixed literal becomes one), and only its low 5 bits count:
+; 32 shifts by 0, 4294967295 by 31. `>>` keeps an `i32`'s sign, also when a
+; scalar is shifted by a vector of amounts. See
+; data/buffer/shift_operands_gpu.easl for the same rules on the GPU.
+(struct Packet
+  flags: vec2u
+  level: i32)
+
+@cpu
+(defn main []
+  (let [@var values [-64i 64i]
+        @var pairs [(vec2i -64i) (vec2i 64i)]
+        @var packet (Packet (vec2u 3u 5u) -32i)
+        amount 32u
+        amounts (vec2u 0u 3u)]
+    (print (>> -16i
+               (vec4u 0u 1u 32u 4294967295u)))
+    (print (<< 3u amount))
+    (print (<< 3i (+ amount 1u)))
+    (print (>> (vec3i -1i 2i -3i) 1))
+    (print (<< (vec2u 1u) (vec2u 31u 32u)))
+    (>>= (values 0u) 2u)
+    (<<= (values 1u) 1)
+    (print values)
+    (>>= (pairs 0u) (vec2u 1u 2u))
+    (<<= (pairs 1u) 1u)
+    (print pairs)
+    (<<= packet.flags 4)
+    (>>= packet.level amounts.y)
+    (print packet)))

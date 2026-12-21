@@ -34,7 +34,7 @@ use crate::{
       AbstractFunctionSignature, EffectsMemo, FunctionArgumentAnnotation,
       FunctionBoxOp, FunctionSignature, FunctionTargetConfiguration, Ownership,
       RefMutability, SpecialCasedBuiltinFunction, SpecializationOrigin,
-      TopLevelFunction,
+      TopLevelFunction, extract_vec_size,
     },
     program::{CompilerTarget, NameContext, Program, TypeDefs},
     structs::{AbstractStruct, Struct},
@@ -3073,6 +3073,11 @@ impl TypedExp {
                must carry one (closure scope constructions get the scope \
                struct's constructor attached in extract_inner_functions)"
             );
+          }
+          if target == CompilerTarget::WGSL
+            && BITWISE_OPERATORS.contains(&f_str.as_str())
+          {
+            broadcast_scalar_operand(&arg_types, &mut arg_strs, names);
           }
           if ASSIGNMENT_OPS.contains(&f_str.as_str()) {
             if arg_strs.len() == 2 {
@@ -8313,4 +8318,35 @@ impl LiftedArguments {
     self.bindings.extend(other.bindings);
     self.copy_backs.extend(other.copy_backs);
   }
+}
+
+/// The bitwise operators and their compound assignments, which take a
+/// vector beside a scalar (applying the scalar to every component) where
+/// WGSL doesn't.
+const BITWISE_OPERATORS: [&str; 10] =
+  ["&", "|", "^", "<<", ">>", "&=", "|=", "^=", "<<=", ">>="];
+
+/// Broadcasts a bitwise operator's scalar operand beside a vector to a
+/// vector of its own type (`v >> vec2<u32>(1u)`), since WGSL requires both
+/// operands to have the same shape.
+fn broadcast_scalar_operand(
+  arg_types: &[Type],
+  arg_strs: &mut [String],
+  names: &mut NameContext,
+) {
+  let size = |t: &Type| match t {
+    Type::Struct(s) => extract_vec_size(&s.name),
+    _ => None,
+  };
+  let (scalar, vector) = match (size(&arg_types[0]), size(&arg_types[1])) {
+    (Some(_), None) => (1, 0),
+    (None, Some(_)) => (0, 1),
+    _ => return,
+  };
+  let broadcast = Type::vector_of(
+    size(&arg_types[vector]).unwrap(),
+    arg_types[scalar].clone(),
+  )
+  .monomorphized_name(names, CompilerTarget::WGSL);
+  arg_strs[scalar] = format!("{broadcast}({})", arg_strs[scalar]);
 }
