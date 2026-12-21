@@ -10,8 +10,10 @@
 //! and comments anywhere.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use fsexp::syntax::EncloserOrOperator;
+use fsexp::{ParseError, ParseErrorKind, RelatedPosition, RelatedPositionKind};
 
 use crate::compiler::enums::Enum;
 use crate::compiler::modules::display_name;
@@ -129,7 +131,14 @@ pub(crate) fn read_value(text: &str, t: &Type) -> Result<Value, String> {
   }
   let document = parse_easl_without_comments(text);
   if !document.parsing_failures.is_empty() {
-    return Err("it isn't valid easl syntax".to_string());
+    return Err(
+      document
+        .parsing_failures
+        .iter()
+        .map(|error| why_unparsed(error, text))
+        .collect::<Vec<_>>()
+        .join("; "),
+    );
   }
   match &document.syntax_trees[..] {
     [] => Err("it's empty".to_string()),
@@ -138,6 +147,45 @@ pub(crate) fn read_value(text: &str, t: &Type) -> Result<Value, String> {
       "it holds {} values where one was expected",
       trees.len()
     )),
+  }
+}
+
+/// Why `text` doesn't parse, as `error` says, with places named by line and
+/// column: the text's own line breaks may be gone from the message.
+fn why_unparsed(error: &ParseError, text: &str) -> String {
+  let at = |pos: &Range<usize>| {
+    let before = &text[..pos.start];
+    let line = before.matches('\n').count() + 1;
+    let column = before.rsplit('\n').next().unwrap().chars().count() + 1;
+    format!("line {line}, column {column}")
+  };
+  let here = at(&error.pos);
+  match (&error.kind, &error.related) {
+    (ParseErrorKind::EndOfTextWithOpenEncloser(opener), related) => {
+      let hint = related.as_ref().map_or(String::new(), |related| {
+        format!(" (is a closer missing before {}?)", at(&related.pos))
+      });
+      format!("its `{opener}` at {here} is never closed{hint}")
+    }
+    (
+      ParseErrorKind::UnexpectedCloser(closer),
+      Some(RelatedPosition {
+        pos,
+        kind: RelatedPositionKind::StillOpen(opener),
+      }),
+    ) => format!(
+      "its `{closer}` at {here} doesn't close the `{opener}` at {}",
+      at(pos)
+    ),
+    (ParseErrorKind::UnexpectedCloser(closer), _) => {
+      format!("its `{closer}` at {here} closes nothing")
+    }
+    (ParseErrorKind::OperatorMissingLeftArgument(operator), _) => {
+      format!("its `{operator}` at {here} has nothing before it")
+    }
+    (ParseErrorKind::OperatorMissingRightArgument(operator), _) => {
+      format!("its `{operator}` at {here} has nothing after it")
+    }
   }
 }
 

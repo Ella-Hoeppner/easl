@@ -369,6 +369,8 @@ cpu_error_test!(division_by_zero_error);
 cpu_error_test!(remainder_by_zero_error);
 cpu_error_test!(parse_error);
 cpu_error_test!(parse_struct_error);
+cpu_error_test!(parse_mismatched_closer_error);
+cpu_error_test!(parse_unclosed_error);
 cpu_error_test!(initializer_division_by_zero_error);
 cpu_test!(subarray);
 cpu_test!(obj_parsing);

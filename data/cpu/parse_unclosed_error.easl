@@ -1,0 +1,9 @@
+; `parse` of text with a bracket that's never closed says where it opened,
+; and where a closer is probably missing: before the first value that
+; starts a line inside it.
+(defn read-rows [text: String]: [2: [2: u32]]
+  (parse text))
+
+@cpu
+(defn main []
+  (print (read-rows "[[1u 2u]\n[3u 4u]")))

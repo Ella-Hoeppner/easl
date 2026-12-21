@@ -1,0 +1,10 @@
+`parse` couldn't read "[[1u 2u]\n[3u 4u]" as a value of type `[2: [2: u32]]`: its `[` at line 1, column 1 is never closed (is a closer missing before line 2, column 1?)
+data/cpu/parse_unclosed_error.easl
+4 | (defn read-rows [text: String]: [2: [2: u32]]
+5 |   (parse text))
+      ^^^^^^^^^^^^
+called from:
+data/cpu/parse_unclosed_error.easl
+8 | (defn main []
+9 |   (print (read-rows "[[1u 2u]\n[3u 4u]")))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

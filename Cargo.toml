@@ -22,7 +22,7 @@ include = [
 
 [dependencies]
 lazy_static = "1.5.0"
-fsexp = "0.1"
+fsexp = "0.2"
 take_mut = "0.2.2"
 thiserror = "2.0.11"
 unicode-segmentation = "1.12.0"

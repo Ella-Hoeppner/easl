@@ -1,0 +1,10 @@
+`parse` couldn't read "[1u 2u\n 3u)" as a value of type `[3: u32]`: its `)` at line 2, column 4 doesn't close the `[` at line 1, column 1
+data/cpu/parse_mismatched_closer_error.easl
+3 | (defn read-counts [text: String]: [3: u32]
+4 |   (parse text))
+      ^^^^^^^^^^^^
+called from:
+data/cpu/parse_mismatched_closer_error.easl
+7 | (defn main []
+8 |   (print (read-counts "[1u 2u\n 3u)")))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

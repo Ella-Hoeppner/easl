@@ -1,0 +1,8 @@
+; `parse` of text whose brackets don't balance says where, by line and
+; column: here a `)` meets the `[` it doesn't close.
+(defn read-counts [text: String]: [3: u32]
+  (parse text))
+
+@cpu
+(defn main []
+  (print (read-counts "[1u 2u\n 3u)")))
