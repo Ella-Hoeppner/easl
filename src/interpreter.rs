@@ -63,7 +63,8 @@ use crate::video::VideoRegistry;
 use crate::vm::bytecode::{
   BytecodeProgram, DynMemory, HeapCell, SharedAtomic, Trap, ValueLayout,
   alloc_heap_cell, heap_index, heap_string_words, pack_2x16_float,
-  release_heap_id, string_to_words, unpack_2x16_float, words_to_string,
+  release_heap_id, string_to_words, system_unix_time, unpack_2x16_float,
+  words_to_string,
 };
 use crate::vm::compile::{involves_heap_values, vm_stack_size};
 use crate::vm::shared_sync::{release_flat_value_ids, words_from_wire};
@@ -3097,6 +3098,10 @@ fn apply_builtin_fn<IO: IOManager>(
     "system-entropy" => {
       Ok(Value::Prim(Primitive::U32(env.io.system_entropy()?)))
     }
+    "unix-time" => match env.io.unix_time() {
+      Some(seconds) => Ok(Value::Prim(Primitive::U32(seconds))),
+      None => Err(UserspaceEvalError::Trap(Trap::Clock).into()),
+    },
     "select-midi-output" => {
       let Value::String(name) = &args[0].0 else {
         panic!("select-midi-output: expected string port name")
@@ -5125,6 +5130,13 @@ pub trait IOManager: Sized {
   /// thread's next batch. Default: a no-op — only IO managers running an
   /// audio thread have a clock.
   fn reset_audio_time(&mut self) {}
+  /// The current time as seconds since 1970-01-01 UTC (`unix-time`), or
+  /// `None` without a clock (a `Trap::Clock`). Default: the system clock.
+  /// Test managers return `TEST_UNIX_TIME`, so goldens stay deterministic,
+  /// and the web asks `Date.now()`.
+  fn unix_time(&mut self) -> Option<u32> {
+    system_unix_time()
+  }
   /// A fresh random `u32` from the system (`system-entropy`). Default: the
   /// OS's random source (`getrandom`). Test managers return a fixed
   /// sequence instead, so goldens stay deterministic, and the web asks the
@@ -5709,6 +5721,10 @@ impl StringIO {
   }
 }
 
+/// What `unix-time` returns under `StringIO` and `CaptureIO`:
+/// 2026-01-01 00:00:00 UTC.
+pub const TEST_UNIX_TIME: u32 = 1_767_225_600;
+
 impl IOManager for StringIO {
   fn println(&mut self, s: &str) {
     self.events.push(IOEvent::Print(s.to_string()));
@@ -5717,6 +5733,10 @@ impl IOManager for StringIO {
   fn system_entropy(&mut self) -> Result<u32, EvalError> {
     self.entropy_calls += 1;
     Ok(self.entropy_calls - 1)
+  }
+
+  fn unix_time(&mut self) -> Option<u32> {
+    Some(TEST_UNIX_TIME)
   }
 
   fn send_midi(&mut self, bytes: &[u8]) {
@@ -5902,6 +5922,10 @@ impl IOManager for CaptureIO {
   fn system_entropy(&mut self) -> Result<u32, EvalError> {
     self.entropy_calls += 1;
     Ok(self.entropy_calls - 1)
+  }
+
+  fn unix_time(&mut self) -> Option<u32> {
+    Some(TEST_UNIX_TIME)
   }
 
   fn midi_state(&self) -> MidiState {
@@ -9379,6 +9403,9 @@ impl<IO: IOManager> crate::vm::bytecode::VmHost for VmHostView<'_, IO> {
   }
   fn output_sample_rate(&mut self) -> f32 {
     self.env.io.output_sample_rate(self.env.audio_settings)
+  }
+  fn unix_time(&mut self) -> Option<u32> {
+    self.env.io.unix_time()
   }
   fn host_call(
     &mut self,

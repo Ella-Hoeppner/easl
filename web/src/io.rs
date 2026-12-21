@@ -17,6 +17,16 @@ use wasm_bindgen::JsValue;
 
 use crate::atomics::SharedArrayWords;
 
+/// The browser's clock, `Date.now()`, in whole seconds since 1970: what
+/// `unix-time` reads on the web, on the page and in the audio worklet
+/// (which has no clock of its own for the VM to read).
+pub(crate) fn browser_unix_time() -> Option<u32> {
+  let seconds = (js_sys::Date::now() / 1000.).floor();
+  (0. ..4_294_967_296.)
+    .contains(&seconds)
+    .then_some(seconds as u32)
+}
+
 /// The web runtime's IO manager. GPU work and window/input queries go
 /// through a `StdoutIO` holding the canvas's `GpuCore` (the page's event
 /// listeners write input state into the same core the native window loop
@@ -245,6 +255,10 @@ impl IOManager for WebIO {
     settings
       .sample_rate
       .map_or_else(|| self.sample_rate(), |rate| rate as f32)
+  }
+
+  fn unix_time(&mut self) -> Option<u32> {
+    browser_unix_time()
   }
 
   /// Four bytes from the browser's `crypto.getRandomValues`.

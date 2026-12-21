@@ -562,6 +562,7 @@ impl EffectType {
         | "audio-input-channel-count"
         | "input-sample-rate"
         | "output-sample-rate"
+        | "unix-time"
     ) || MidiOutKind::BUILTIN_NAMES.contains(&name)
   }
   pub(crate) fn cpu_exclusive_functions(&self) -> Vec<Arc<str>> {

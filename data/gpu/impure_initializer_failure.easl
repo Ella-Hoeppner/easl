@@ -75,6 +75,9 @@
 (def seed: u32
      (system-entropy))
 
+(def started-at: u32
+     (unix-time))
+
 @local
 (var both: u32
      (+ (shout 2u) (next-id)))

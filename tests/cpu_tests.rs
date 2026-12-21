@@ -12,6 +12,7 @@ use std::env;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 fn run_cpu_test(name: &str) {
   let expected = fs::read_to_string(format!("./data/cpu/{name}.txt"))
@@ -222,6 +223,21 @@ cpu_test!(bitwise_ops);
 cpu_test!(bool_vector_ops);
 cpu_test!(shift_operands);
 cpu_test!(system_entropy);
+cpu_test!(unix_time);
+
+/// The real IO manager's `unix-time` reads the system clock.
+#[test]
+fn unix_time_reads_the_clock() {
+  let expected = SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .unwrap()
+    .as_secs();
+  let read = StdoutIO::new().unix_time().unwrap() as u64;
+  assert!(
+    read.abs_diff(expected) <= 1,
+    "unix-time read {read}, the clock {expected}"
+  );
+}
 
 /// The real IO manager's `system-entropy` asks the OS, so its draws differ
 /// (eight equal draws would happen once in 2^224 runs).

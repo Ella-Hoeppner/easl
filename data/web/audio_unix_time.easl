@@ -1,0 +1,19 @@
+; `unix-time` in the audio worklet reads the browser's clock (the page
+; gives the worklet's audio driver `Date.now()`, the VM having none of its
+; own there): it agrees with the page's to within a second.
+(var heard: u32)
+
+(defn listen []: f32
+  (= heard (unix-time))
+  0.)
+
+@cpu
+(defn main []
+  (start-audio listen)
+  (spawn-window (fn []
+                  (when (> heard 0u)
+                    (let [now (unix-time)]
+                      (print (&& (> heard 1767225600u)
+                                 (<= (max now heard)
+                                     (+ (min now heard) 1u)))))
+                    (close-window)))))

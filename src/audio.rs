@@ -26,7 +26,7 @@ use crate::interpreter::AudioStreamSettings;
 use crate::midi_out::MidiMessage;
 use crate::resample::Resampler;
 use crate::thread_sync::{ThreadSharedTable, participant};
-use crate::vm::bytecode::{BytecodeProgram, Code};
+use crate::vm::bytecode::{BytecodeProgram, Code, UnixClock, system_unix_time};
 
 /// The backend used to drive the audio thread's per-sample function. Picked
 /// by the caller when starting an audio-capable program. Defaults to `VM`.
@@ -924,6 +924,10 @@ pub struct VmAudioDriver {
   /// The MIDI messages the current batch has sent, sent on after its last
   /// sample (preallocated, so a batch sending a few allocates nothing).
   midi_out: Vec<MidiMessage>,
+  /// The clock `unix-time` reads in audio code: the system clock by
+  /// default. Hosts without one (the web's audio worklet) give theirs, and
+  /// tests a fixed one.
+  pub unix_clock: UnixClock,
   /// When set, each batch's MIDI messages are appended here instead of
   /// going to the MIDI output — the path for tests (which must never touch
   /// real MIDI devices) and for hosts that send them on themselves.
@@ -1036,6 +1040,7 @@ impl VmAudioDriver {
       last_midi_generation: None,
       midi_override: None,
       midi_out: Vec::with_capacity(256),
+      unix_clock: system_unix_time,
       midi_out_capture: None,
       shared_table,
       sample_index: 0,
@@ -1241,10 +1246,11 @@ impl VmAudioDriver {
       }
       self.program.prepare_to_run_function(self.fn_index);
       let mut reset_time = false;
-      if let Err(trap) = self
-        .program
-        .execute_audio(&mut self.midi_out, &mut reset_time)
-      {
+      if let Err(trap) = self.program.execute_audio(
+        &mut self.midi_out,
+        &mut reset_time,
+        self.unix_clock,
+      ) {
         let error = self.program.describe_trap(&trap.to_string());
         if self.previously_reported_error.as_ref() != Some(&error) {
           eprintln!("Runtime error in audio code: {error}");

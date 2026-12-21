@@ -225,6 +225,11 @@ mod harness {
     ("cpu/file_exists", "reads and writes files"),
     ("cpu/word_files", "reads and writes files"),
     (
+      "cpu/unix_time",
+      "the browser's clock is real; the native test managers report \
+       2026-01-01 (web/unix_time covers it)",
+    ),
+    (
       "cpu/system_entropy",
       "the browser's entropy is real; the native test managers return \
        0, 1, 2, … (web/system_entropy covers it)",
@@ -300,6 +305,7 @@ mod harness {
     "web/entry_sequence",
     "web/entry_required",
     "web/system_entropy",
+    "web/unix_time",
     "buffer/screen_vertex_data",
   ];
 

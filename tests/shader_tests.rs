@@ -522,6 +522,10 @@ error_test!(
     "reads system entropy".to_string()
   ),
   CompileErrorKind::ImpureInitializer(
+    "started-at".to_string(),
+    "reads the clock".to_string()
+  ),
+  CompileErrorKind::ImpureInitializer(
     "both".to_string(),
     "prints and writes `counter`".to_string()
   )
@@ -1344,6 +1348,12 @@ error_test!(
   audio_batch_size_in_audio_failure,
   CompileErrorKind::CPUExclusiveFunctionInAudioFunction(
     "set-audio-batch-size".to_string()
+  )
+);
+error_test!(
+  unix_time_in_shader_failure,
+  CompileErrorKind::CPUExclusiveFunctionInGPUEntryPoint(
+    "unix-time".to_string()
   )
 );
 error_test!(

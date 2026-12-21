@@ -14,6 +14,7 @@ use js_sys::SharedArrayBuffer;
 use wasm_bindgen::prelude::*;
 
 use crate::atomics::SharedArrayWords;
+use crate::io::browser_unix_time;
 
 /// One program's audio thread: its bytecode replica, running the entry the
 /// page started, and its side of the shared-variable table.
@@ -75,10 +76,11 @@ impl AudioEngine {
       .program
       .take()
       .ok_or_else(|| JsError::new("audio already started"))?;
-    self.driver = Some(
+    let mut driver =
       VmAudioDriver::new(entry, program, &names, Some(self.table.clone()))
-        .map_err(|e| JsError::new(&e))?,
-    );
+        .map_err(|e| JsError::new(&e))?;
+    driver.unix_clock = browser_unix_time;
+    self.driver = Some(driver);
     Ok(())
   }
 
@@ -87,6 +89,7 @@ impl AudioEngine {
   pub fn restart(&mut self, entry: &str) -> Result<(), JsError> {
     let mut driver =
       self.restart.driver(entry).map_err(|e| JsError::new(&e))?;
+    driver.unix_clock = browser_unix_time;
     if let Some(previous) = &mut self.driver {
       driver.follow(previous);
     }

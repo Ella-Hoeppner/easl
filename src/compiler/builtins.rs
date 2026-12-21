@@ -3468,6 +3468,20 @@ fn shader_dispatch_functions() -> Vec<AbstractFunctionSignature> {
       },
       ..Default::default()
     },
+    // `unix-time` is the current time as seconds since 1970-01-01 UTC (the
+    // system clock natively, `Date.now()` on the web); a `u32` lasts until
+    // 2106. The VM reads it through its host (`Op::UnixTime`), so it has no
+    // WGSL or C form: CPU-exclusive, allowed in audio.
+    AbstractFunctionSignature {
+      name: "unix-time".into(),
+      return_type: AbstractType::Type(Type::U32),
+      implementation: FunctionImplementationKind::Builtin {
+        effect_type: Effect::CPUExclusiveFunction("unix-time".into()).into(),
+        target_configuration: FunctionTargetConfiguration::Default,
+        target_specific_emulations: HashSet::new(),
+      },
+      ..Default::default()
+    },
     // `system-entropy` is a fresh random `u32` from the system on every
     // call (the OS's random source, or the browser's `crypto`), for seeding
     // a program's own random number generators. Main-thread only: the audio

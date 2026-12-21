@@ -1,0 +1,10 @@
+; `unix-time` reads the CPU's clock: shaders can't call it (audio code can).
+@compute
+(defn stamp []
+  (let [now (unix-time)]
+    ()))
+
+@cpu
+(defn main []
+  (spawn-window (fn []
+                  (dispatch-compute-shader stamp (vec3u 1u)))))

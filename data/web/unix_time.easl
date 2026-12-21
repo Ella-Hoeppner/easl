@@ -1,0 +1,9 @@
+; `unix-time` asks the browser's clock: it's after 2026-01-01 and before
+; 2106, and two reads a moment apart differ by little.
+@cpu
+(defn main []
+  (let [first (unix-time)
+        second (unix-time)]
+    (print (&& (> first 1767225600u)
+               (< first 4000000000u)))
+    (print (<= (- second first) 1u))))

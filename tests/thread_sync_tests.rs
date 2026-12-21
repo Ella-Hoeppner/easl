@@ -30,8 +30,8 @@ use easl::external::{ExternalVarError, ExternalVars};
 use easl::interpreter::{
   AudioStreamSettings, BufferUpload, CaptureIO, CpuRuntime, DrawGeometry,
   EvalError, EvalException, FrameDriver, GpuBindingInfo, GpuEntryInfo,
-  IOManager, MidiNoteState, MidiState, Primitive, StdoutIO, Value, WindowEvent,
-  run_program_entry_with_io_runtime_and_external_from_path,
+  IOManager, MidiNoteState, MidiState, Primitive, StdoutIO, TEST_UNIX_TIME,
+  Value, WindowEvent, run_program_entry_with_io_runtime_and_external_from_path,
 };
 use easl::render_settings::RenderSettings;
 use std::fs;
@@ -230,6 +230,7 @@ impl ThreadSyncIO {
       Some(Arc::new(self.spoofed_midi.clone().unwrap_or_default()));
     driver.audio_input_override = self.spoofed_audio_input.clone();
     driver.midi_out_capture = Some(vec![]);
+    driver.unix_clock = || Some(TEST_UNIX_TIME);
   }
 
   fn run_audio_batch(&mut self, frames: usize) {
@@ -302,6 +303,10 @@ fn format_midi(bytes: &[u8]) -> String {
 impl IOManager for ThreadSyncIO {
   fn println(&mut self, s: &str) {
     self.trace.push(format!("print: {s}"));
+  }
+
+  fn unix_time(&mut self) -> Option<u32> {
+    Some(TEST_UNIX_TIME)
   }
 
   fn send_midi(&mut self, bytes: &[u8]) {
@@ -816,6 +821,7 @@ macro_rules! thread_sync_test {
 }
 
 thread_sync_test!(audio_nested_wavetable_bank, [Frame, AudioBatch(2)]);
+thread_sync_test!(audio_unix_time, [Frame, AudioBatch(2)]);
 thread_sync_test!(
   shared_nested_runtime_sized_var,
   [Frame, AudioBatch(1), Frame, AudioBatch(1)]

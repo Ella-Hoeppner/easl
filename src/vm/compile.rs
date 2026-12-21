@@ -1768,6 +1768,15 @@ impl BytecodeCompilationState {
       });
       return None;
     }
+    if f_name == "unix-time" {
+      let dest = self.take_stack_slot(1);
+      self.push_instruction(Instruction {
+        op: Op::UnixTime,
+        arg_positions: [0; 3],
+        return_position: dest,
+      });
+      return Some(dest);
+    }
     if f_name == "input-sample-rate" || f_name == "output-sample-rate" {
       let dest = self.take_stack_slot(1);
       self.push_instruction(Instruction {

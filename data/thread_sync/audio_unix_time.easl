@@ -1,0 +1,17 @@
+; `unix-time` works in audio code too, reading the audio driver's clock
+; (fixed at 2026-01-01 00:00:00 UTC, 1767225600, under the test harness,
+; like the main thread's). Each sample emits the time's last three digits
+; as a fraction (samples stay within -1 to 1), from a function the main
+; thread calls too.
+(defn last-digits []: f32
+  (/ (f32 (% (unix-time) 1000u))
+     1000.))
+
+(defn tick []: f32
+  (last-digits))
+
+@cpu
+(defn main []
+  (print (last-digits))
+  (start-audio tick)
+  (spawn-window (fn [] ())))

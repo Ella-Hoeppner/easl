@@ -4,6 +4,8 @@
 
 use std::ops::Range;
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use half::f16;
 use serde::{Deserialize, Serialize};
@@ -459,6 +461,9 @@ pub enum Op {
   // `return_position`.
   InputSampleRate,
   OutputSampleRate,
+  // `(unix-time)`, in both modes: the host's clock (`VmHost::unix_time`),
+  // written to `return_position`.
+  UnixTime,
 
   // Host interface (CPU-runtime mode only; never emitted for audio).
   // `arg_positions[0]` indexes `Code::host_ops`. Everything the CPU
@@ -696,7 +701,8 @@ impl Instruction {
       Op::AudioInputMix
       | Op::AudioInputChannelCount
       | Op::InputSampleRate
-      | Op::OutputSampleRate => r,
+      | Op::OutputSampleRate
+      | Op::UnixTime => r,
       // The message kind in `return_position` is an immediate.
       Op::SendMidi => a0.max(a1).max(a2),
       // The var's slots are a global's, covered by the globals' range.
@@ -1395,6 +1401,9 @@ pub enum Trap {
     channel: u32,
     channels: u32,
   },
+  /// `(unix-time)` with no clock to read, or one outside what a `u32` of
+  /// seconds since 1970 holds.
+  Clock,
 }
 
 impl std::fmt::Display for Trap {
@@ -1435,6 +1444,11 @@ impl std::fmt::Display for Trap {
         "audio input channel {channel} doesn't exist: the input has \
          {channels} channel{}",
         if *channels == 1 { "" } else { "s" }
+      ),
+      Trap::Clock => write!(
+        f,
+        "`unix-time` couldn't read the clock: there's none here, or it's \
+         set before 1970 or past 2106 (the most a u32 of seconds holds)"
       ),
     }
   }
@@ -1528,6 +1542,9 @@ pub(crate) trait VmHost {
   fn input_sample_rate(&mut self) -> f32;
   /// The audio output's sample rate (`Op::OutputSampleRate`).
   fn output_sample_rate(&mut self) -> f32;
+  /// The current time in seconds since 1970-01-01 UTC, or `None` without a
+  /// clock (`Op::UnixTime`).
+  fn unix_time(&mut self) -> Option<u32>;
 }
 
 /// Host for pure-math execution (audio, tests): host calls never occur.
@@ -1558,17 +1575,40 @@ impl VmHost for NoopHost {
   fn output_sample_rate(&mut self) -> f32 {
     unreachable!("output sample rate read in hostless VM execution")
   }
+  fn unix_time(&mut self) -> Option<u32> {
+    unreachable!("clock read in hostless VM execution")
+  }
 }
 
 /// Host for audio-thread execution: host calls never occur, MIDI messages
 /// are collected for the audio driver to send after its batch, a clock
-/// reset is recorded for the driver to apply after the sample, and the
-/// devices' rates are the ones the driver set on the program.
+/// reset is recorded for the driver to apply after the sample, the
+/// devices' rates are the ones the driver set on the program, and the time
+/// is the driver's clock's.
 pub struct AudioHost<'a> {
   pub midi_out: &'a mut Vec<MidiMessage>,
   pub reset_time: &'a mut bool,
   pub input_rate: f32,
   pub output_rate: f32,
+  pub unix_clock: UnixClock,
+}
+
+/// A clock giving the current time in seconds since 1970-01-01 UTC, or
+/// `None` when it can't (`unix-time`).
+pub type UnixClock = fn() -> Option<u32>;
+
+/// The system clock, as a `UnixClock`: `None` before 1970 or past 2106.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn system_unix_time() -> Option<u32> {
+  let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+  u32::try_from(seconds).ok()
+}
+
+/// wasm has no clock of its own to read: the web runtime gives its IO
+/// manager and audio driver the browser's.
+#[cfg(target_arch = "wasm32")]
+pub fn system_unix_time() -> Option<u32> {
+  None
 }
 impl VmHost for AudioHost<'_> {
   type Error = std::convert::Infallible;
@@ -1595,6 +1635,9 @@ impl VmHost for AudioHost<'_> {
   }
   fn output_sample_rate(&mut self) -> f32 {
     self.output_rate
+  }
+  fn unix_time(&mut self) -> Option<u32> {
+    (self.unix_clock)()
   }
 }
 
@@ -2283,6 +2326,7 @@ impl BytecodeProgram {
     &mut self,
     midi_out: &mut Vec<MidiMessage>,
     reset_time: &mut bool,
+    unix_clock: UnixClock,
   ) -> Result<(), Trap> {
     let (input_rate, output_rate) =
       (self.audio_input_rate, self.audio_output_rate);
@@ -2291,6 +2335,7 @@ impl BytecodeProgram {
       reset_time,
       input_rate,
       output_rate,
+      unix_clock,
     }) {
       Ok(RunResult::Trapped(trap)) => Err(trap),
       Ok(_) => Ok(()),
@@ -2649,6 +2694,12 @@ impl BytecodeProgram {
           stack[instruction.return_position as usize] =
             host.output_sample_rate().to_bits();
         }
+        Op::UnixTime => match host.unix_time() {
+          Some(seconds) => {
+            stack[instruction.return_position as usize] = seconds
+          }
+          None => trap!(Trap::Clock),
+        },
         Op::MarkGpuNewer => {
           gpu_newer[instruction.arg_positions[0] as usize] = true;
         }
