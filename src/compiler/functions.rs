@@ -2006,6 +2006,21 @@ impl TopLevelFunction {
       // "// ".to_string() + &fn_string().replace("\n", "\n// ")
     })
   }
+  /// Reports every IO attribute written on this function's parameters or
+  /// return type (`IOAttributesOnNonEntry`): only shader entries have stage
+  /// inputs and outputs.
+  pub(crate) fn reject_io_attributes(&self, errors: &mut ErrorLog) {
+    for attributes in self
+      .arg_annotations
+      .iter()
+      .map(|a| &a.attributes)
+      .chain(std::iter::once(&self.return_attributes))
+    {
+      if let Some(source_trace) = attributes.source_trace_if_not_empty() {
+        errors.log(CompileError::new(IOAttributesOnNonEntry, source_trace));
+      }
+    }
+  }
   /// This function's return type.
   fn return_type(&self) -> Type {
     let Type::Function(signature) = self.expression.data.unwrap_known() else {

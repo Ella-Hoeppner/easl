@@ -205,6 +205,33 @@ fn bool_binding_declarations() {
   }
 }
 
+/// Functions dispatched as vertex and fragment entries that other shaders
+/// also call: WGSL forbids calling an entry point, so the callers call
+/// plain copies, and the entries keep the names hosts see.
+#[test]
+fn render_entries_called_from_shaders() {
+  assert_compiles("render_entries_called_from_shaders");
+  let wgsl = compile_shader("render_entries_called_from_shaders").unwrap();
+  for expected in [
+    "@vertex\nfn corner(",
+    "@vertex\nfn shifted(",
+    "@fragment\nfn red(",
+    "@fragment\nfn dimmed(",
+  ] {
+    assert!(wgsl.contains(expected), "missing `{expected}` in:\n{wgsl}");
+  }
+  for entry in ["corner", "red"] {
+    let call = format!("{entry}(");
+    let definition = format!("fn {entry}(");
+    assert!(
+      wgsl
+        .lines()
+        .all(|line| !line.contains(&call) || line.contains(&definition)),
+      "a shader calls the entry `{entry}`:\n{wgsl}"
+    );
+  }
+}
+
 /// Hosts draw vertex inputs with their own vertex buffers, so everything
 /// WGSL can take as an entry input stays as written, and flattening honors
 /// written locations.
@@ -1304,6 +1331,10 @@ error_test!(
 );
 error_test!(
   return_annotation_failure_non_entry,
+  CompileErrorKind::IOAttributesOnNonEntry
+);
+error_test!(
+  audio_entry_annotation_failure,
   CompileErrorKind::IOAttributesOnNonEntry
 );
 error_test!(

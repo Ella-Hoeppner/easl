@@ -1,0 +1,30 @@
+; Functions dispatched as compute entries that other shaders also call (WGSL
+; forbids calling an entry point, so the callers call a plain copy). `wide`
+; calls `bump` and then reads its own workgroup size: only the entry `bump`
+; sets the size on entry, so the call leaves `wide`'s 4.
+(var counts: [4: u32])
+
+(var sizes: [2: u32])
+
+(defn bump [@{builtin global-invocation-id} id: vec3u]
+  (+= (counts id.x) 1u))
+
+@compute
+@{workgroup-size 4}
+(defn wide [@{builtin local-invocation-index} i: u32]
+  (when (== i 0u)
+    (bump (vec3u 3u 0u 0u))
+    (= (sizes 0u) (.x (workgroup-size)))))
+
+(defn mark []
+  (= (sizes 1u) (.x (workgroup-size))))
+
+@cpu
+(defn main []
+  (dispatch-compute-shader bump (vec3u 4u))
+  (dispatch-compute-shader (fn [] (bump (vec3u 2u 0u 0u))) (vec3u 1u))
+  (dispatch-compute-shader wide (vec3u 1u))
+  (dispatch-compute-shader mark (vec3u 1u))
+  (dispatch-compute-shader (fn [] (mark)) (vec3u 1u) (vec3u 2u 1u 1u))
+  (print counts)
+  (print sizes))

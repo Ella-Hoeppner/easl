@@ -2168,6 +2168,147 @@ impl Program {
       }
     }
   }
+  /// Points every call of an entry point at a plain copy of it: no entry
+  /// point is ever called. Some code needs this: WGSL forbids calling an
+  /// entry, so a shader calling a function also dispatched (or annotated)
+  /// as an entry calls the copy, and a CPU or shader call of a function
+  /// `start-audio` was handed compiles the copy where the audio entry isn't
+  /// compiled at all. Every pass after this one that rewrites an entry's body
+  /// (setting its workgroup size, offsetting its fragment positions) or
+  /// reads its stage inputs and outputs sees only the entry, which only
+  /// hosts run. The copy (one per entry, under a fresh name) has no
+  /// attributes; the entry keeps its name, the one hosts and dispatches
+  /// see. Runs right after implicit entry marking, so it sees every entry,
+  /// and covers top-level initializers too.
+  pub(crate) fn separate_called_entry_points(&mut self) {
+    let implementations: Vec<Arc<RwLock<TopLevelFunction>>> = self
+      .abstract_functions_iter()
+      .filter_map(
+        |signature| match &signature.read().unwrap().implementation {
+          FunctionImplementationKind::Composite(f) => Some(f.clone()),
+          _ => None,
+        },
+      )
+      .collect();
+    // The entry whose implementation a call's callee names, if it is one.
+    let called_entry = |callee: &TypedExp| {
+      let TypeState::Known(Type::Function(signature)) = &callee.data.kind
+      else {
+        return None;
+      };
+      let ancestor = signature.abstract_ancestor.as_ref()?;
+      let FunctionImplementationKind::Composite(implementation) =
+        &ancestor.read().unwrap().implementation
+      else {
+        return None;
+      };
+      let is_entry = implementation
+        .try_read()
+        .is_ok_and(|implementation| implementation.entry_point.is_some());
+      is_entry.then(|| (Arc::as_ptr(implementation) as usize, ancestor.clone()))
+    };
+    let mut called: HashMap<usize, Arc<RwLock<AbstractFunctionSignature>>> =
+      HashMap::new();
+    let mut find_calls = |exp: &TypedExp| {
+      exp
+        .walk(&mut |exp| {
+          if let ExpKind::Application(callee, _) = &exp.kind
+            && let Some((key, ancestor)) = called_entry(callee)
+          {
+            called.entry(key).or_insert(ancestor);
+          }
+          Ok::<bool, Never>(true)
+        })
+        .unwrap();
+    };
+    for f in &implementations {
+      find_calls(&f.read().unwrap().expression);
+    }
+    for var in &self.top_level_vars {
+      if let Some(value) = &var.value {
+        find_calls(value);
+      }
+    }
+    if called.is_empty() {
+      return;
+    }
+    let copies: HashMap<usize, Arc<RwLock<AbstractFunctionSignature>>> = called
+      .into_iter()
+      .map(|(key, entry)| (key, self.plain_entry_copy(&entry)))
+      .collect();
+    let redirect = |exp: &mut TypedExp| {
+      exp
+        .walk_mut(&mut |exp| {
+          if let ExpKind::Application(callee, _) = &mut exp.kind
+            && let Some((key, entry)) = called_entry(callee)
+            && let Some(copy) = copies.get(&key)
+            && let Type::Function(mut callee_type) = callee.data.unwrap_known()
+          {
+            if let ExpKind::Name(name) = &mut callee.kind
+              && *name == entry.read().unwrap().name
+            {
+              *name = copy.read().unwrap().name.clone();
+            }
+            callee_type.abstract_ancestor = Some(copy.clone());
+            callee.data.kind = TypeState::Known(Type::Function(callee_type));
+          }
+          Ok::<bool, Never>(true)
+        })
+        .unwrap();
+    };
+    for f in &implementations {
+      redirect(&mut f.write().unwrap().expression);
+    }
+    for var in self.top_level_vars.iter_mut() {
+      if let Some(value) = &mut var.value {
+        redirect(value);
+      }
+    }
+    for copy in copies.into_values() {
+      self.add_abstract_function(copy);
+    }
+  }
+  /// A copy of the entry point `entry` names that isn't an entry: no
+  /// entry marking, no IO attributes, registered under a fresh name.
+  fn plain_entry_copy(
+    &self,
+    entry: &Arc<RwLock<AbstractFunctionSignature>>,
+  ) -> Arc<RwLock<AbstractFunctionSignature>> {
+    let original = entry.read().unwrap().clone();
+    let FunctionImplementationKind::Composite(implementation) =
+      &original.implementation
+    else {
+      unreachable!("only composite functions are entry points")
+    };
+    let name = self.names.write().unwrap().gensym(&original.name);
+    let mut function = implementation.read().unwrap().derived_from();
+    function.entry_point = None;
+    function.dispatched = false;
+    for annotation in function.arg_annotations.iter_mut() {
+      annotation.attributes =
+        IOAttributes::empty(annotation.attributes.attributed_source.clone());
+    }
+    function.return_attributes =
+      IOAttributes::empty(function.return_attributes.attributed_source.clone());
+    let function = Arc::new(RwLock::new(function));
+    let signature = Arc::new(RwLock::new(AbstractFunctionSignature {
+      name,
+      implementation: FunctionImplementationKind::Composite(function.clone()),
+      entry_point: None,
+      ..original
+    }));
+    // The copy's own type names its own signature.
+    let mut function = function.write().unwrap();
+    if let Type::Function(mut function_type) =
+      function.expression.data.unwrap_known()
+    {
+      function_type.abstract_ancestor = Some(signature.clone());
+      function.expression.data.kind =
+        TypeState::Known(Type::Function(function_type));
+    }
+    drop(function);
+    signature
+  }
   /// Gives each dispatched closure's writes to its captures back to the
   /// captured places, right after its dispatch: `(= capture global)` for
   /// each capture the closure may write (`LiftedCapture::written`), whose
@@ -7092,6 +7233,12 @@ impl Program {
               }
             }
           }
+          // `@cpu` and `@audio` entries aren't shader stages: they have no
+          // stage inputs or outputs.
+          if matches!(entry, EntryPoint::Cpu | EntryPoint::Audio) {
+            f.reject_io_attributes(errors);
+            continue;
+          }
 
           let check_for_duplicate_builtins =
             |attributables: &Vec<(
@@ -7326,11 +7473,7 @@ impl Program {
             .arg_annotations
             .iter_mut()
             .enumerate()
-            // A `@cpu` entry's parameter (the program's arguments) isn't a
-            // stage input.
-            .filter(|(i, _)| {
-              entry != EntryPoint::Cpu && !flattened_params.contains(i)
-            })
+            .filter(|(i, _)| !flattened_params.contains(i))
             .flat_map(|(i, annotation)| {
               let arg = &signature.args[i];
               let arg_type = arg.0.var_type.unwrap_known();
@@ -7461,17 +7604,7 @@ impl Program {
             _ => {}
           }
         } else {
-          for attributes in f
-            .arg_annotations
-            .iter()
-            .map(|a| &a.attributes)
-            .chain(std::iter::once(&f.return_attributes))
-          {
-            if let Some(source_trace) = attributes.source_trace_if_not_empty() {
-              errors
-                .log(CompileError::new(IOAttributesOnNonEntry, source_trace));
-            }
-          }
+          f.reject_io_attributes(errors);
         }
       }
     }
@@ -8098,6 +8231,7 @@ impl Program {
     if !errors.is_empty() {
       return errors;
     }
+    self.separate_called_entry_points();
     // Needs the implicit entry markings (above): a dispatched closure or
     // unannotated dispatched function is checked like an annotated entry.
     self.validate_top_level_fn_effects(&mut errors);

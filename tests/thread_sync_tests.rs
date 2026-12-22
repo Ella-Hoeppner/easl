@@ -1248,6 +1248,21 @@ thread_sync_test!(
   ]
 );
 thread_sync_test!(
+  audio_entry_called_elsewhere,
+  [
+    Frame,
+    AudioBatch(2),
+    Frame,
+    AudioBatch(2),
+    Frame,
+    AudioBatch(2)
+  ]
+);
+thread_sync_test!(
+  compute_entry_called_elsewhere,
+  [Frame, AudioBatch(2), Frame]
+);
+thread_sync_test!(
   gpu_write_cpu_read_audio_read,
   [
     Frame,

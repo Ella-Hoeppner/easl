@@ -1,0 +1,20 @@
+main-publish: seen
+start-audio: tone
+spawn-window
+frame 0
+upload: seen
+dispatch-compute-shader bump (1, 1, 1)
+readback: seen
+print: 2.
+main-publish: seen
+audio-batch 0 x2
+audio-adopt: seen
+samples: 0 0
+audio-publish: seen
+frame 1
+main-adopt: seen
+upload: seen
+dispatch-compute-shader bump (1, 1, 1)
+readback: seen
+print: 6.
+main-publish: seen

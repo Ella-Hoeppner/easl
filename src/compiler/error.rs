@@ -544,7 +544,7 @@ pub enum CompileErrorKind {
     have a `location` or `interpolate`"
   )]
   ConflictingAttributes,
-  #[error("Attributes are not allowed on non-entry-point functions")]
+  #[error("Attributes are only allowed on shader entry points")]
   IOAttributesOnNonEntry,
   #[error("Compute entry-points must have a return type of ()")]
   ComputeEntryReturnType,

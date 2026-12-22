@@ -1,0 +1,8 @@
+; An audio entry isn't a shader stage, so it has no outputs to locate (and
+; a shader calling it calls a plain function).
+(defn level []: @{location 0} f32
+  0.5)
+
+@cpu
+(defn main []
+  (start-audio level))

@@ -1,0 +1,21 @@
+; Functions dispatched as vertex and fragment entries that other shaders
+; of the same stage also call: the callers call plain copies, and the
+; entries keep their names.
+(defn corner [@{builtin vertex-index} i: u32]: @{builtin position} vec4f
+  (vec4f (f32 i) 0. 0. 1.))
+
+(defn shifted [@{builtin vertex-index} i: u32]: @{builtin position} vec4f
+  (+ (corner i)
+     (vec4f 0.5 0. 0. 0.)))
+
+(defn red []: @{location 0} vec4f
+  (vec4f 1. 0. 0. 1.))
+
+(defn dimmed []: @{location 0} vec4f
+  (* (red) 0.5))
+
+@cpu
+(defn main []
+  (spawn-window (fn []
+                  (dispatch-render-shaders corner red 3u)
+                  (dispatch-render-shaders shifted dimmed 3u))))

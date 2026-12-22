@@ -1,0 +1,18 @@
+; A function that's the audio entry itself (passed directly to
+; `start-audio`) and also called from a shader and from CPU code: it's an
+; ordinary function everywhere but the audio thread. (The harness's window
+; time is the frame index.)
+(var seen: f32)
+
+(defn level []: f32
+  (* 0.01 (window-time)))
+
+@cpu
+(defn main []
+  (start-audio level)
+  (spawn-window (fn []
+                  (dispatch-compute-shader
+                    (fn [] (= seen (level)))
+                    (vec3u 1u))
+                  (print seen)
+                  (print (level)))))

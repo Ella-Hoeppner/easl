@@ -1,0 +1,19 @@
+; A function that's a compute entry itself (passed directly to
+; `dispatch-compute-shader`) and also called from CPU code and from audio
+; code: both runtimes compile it as an ordinary function.
+(var seen: f32)
+
+(defn bump []
+  (= seen (+ seen 1.)))
+
+(defn tone []: f32
+  (bump)
+  0.)
+
+@cpu
+(defn main []
+  (start-audio tone)
+  (spawn-window (fn []
+                  (dispatch-compute-shader bump (vec3u 1u))
+                  (bump)
+                  (print seen))))
