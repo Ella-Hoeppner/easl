@@ -1,0 +1,28 @@
+;* A lambda's parameters take only `@var`: `@ref`, and IO attributes on a
+   parameter or the return type, would otherwise be dropped silently (a
+   dispatched lambda's builtin parameter became a `@location` input). *;
+
+(var out: [4: u32])
+
+@cpu
+(defn main []
+  (dispatch-compute-shader
+    (fn [@{builtin global-invocation-id}
+         id: vec3u]
+      (= (out id.x) 1u))
+    (vec3u 4u)))
+
+(defn borrowing []: f32
+  (let [f (fn [@ref x: f32]: f32
+            x)]
+    (f 1.)))
+
+(defn mutable-borrowing []: f32
+  (let [f (fn [@var @ref x: f32]: f32
+            x)]
+    (f 1.)))
+
+(defn located []: f32
+  (let [f (fn [x: f32]: @{location 0} f32
+            x)]
+    (f 1.)))

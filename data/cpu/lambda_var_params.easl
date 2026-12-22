@@ -1,0 +1,42 @@
+; A lambda's `@var` parameter is a local its body can assign, as a `defn`'s
+; is: the caller's value is passed in and never changed. `halvings` is
+; GPU-valid, so the harness's WGSL check covers a lambda's `@var` too.
+(defn (apply-twice T)
+      [f: (Fn [T] T)
+       x: T]: T
+      (f (f x)))
+
+(defn halvings [n: u32]: u32
+  (let [count (fn [@var n: u32]: u32
+                (let [@var steps 0u]
+                  (while (> n 1u)
+                    (/= n 2u)
+                    (+= steps 1u))
+                  steps))]
+    (count n)))
+
+@cpu
+(defn main []
+  (let [@var total 5u
+        bump (fn [@var x: u32]: u32
+               (+= x 10u)
+               x)
+        offset 0.5
+        shifted (fn [@var x: f32]: f32
+                  (*= x 2.)
+                  (+ x offset))
+        stored: [(Fn [u32] u32)] ~[bump
+                                   (fn [@var y: u32]: u32
+                                     (= y (* y y))
+                                     y)]]
+    (print (halvings 40u))
+    (print (bump total))
+    (print total)
+    (print (apply-twice (fn [@var x: f32]: f32
+                          (+= x 1.)
+                          x)
+                        1.))
+    (print (apply-twice shifted 1.))
+    (print ((stored 1u) total))
+    (print ((stored 0u) total))
+    (print total)))

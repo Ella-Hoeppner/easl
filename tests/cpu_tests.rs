@@ -184,6 +184,7 @@ cpu_test!(def_array_size_arithmetic);
 cpu_test!(nested_store_in_place);
 cpu_test!(unit_payload_variants);
 cpu_test!(clamp_values);
+cpu_test!(lambda_var_params);
 cpu_test!(empty_dyn_array_assignment);
 cpu_test!(multi_value_variants);
 cpu_test!(multi_value_variants_generic);

@@ -1661,11 +1661,38 @@ impl TypedExp {
                         if let Some(err) = errors.into_iter().next() {
                           return Err(err);
                         }
-                        let Some((_, arg_names, arg_types, _, return_info)) =
-                          parsed_arg_list
+                        let Some((
+                          _,
+                          arg_names,
+                          arg_types,
+                          arg_annotations,
+                          return_info,
+                        )) = parsed_arg_list
                         else {
                           return err(FnMissingArgumentList, source_trace);
                         };
+                        // A lambda's parameters take `@var`, which only makes
+                        // them assignable in its body; nothing else.
+                        if let Some((_, (_, arg_source_trace))) =
+                          arg_annotations.iter().zip(arg_names.iter()).find(
+                            |(annotation, _)| {
+                              annotation.ownership != Ownership::Owned
+                                || !annotation.attributes.attributes.is_empty()
+                            },
+                          )
+                        {
+                          return err(
+                            AnnotatedLambdaParameter,
+                            arg_source_trace.clone(),
+                          );
+                        }
+                        if let Some((_, return_source, Some(_))) = &return_info
+                        {
+                          return err(
+                            AnnotatedLambdaParameter,
+                            return_source.clone(),
+                          );
+                        }
                         let concrete_return_type: TypeState = match return_info
                         {
                           Some((return_type, return_type_source_trace, _)) => {
@@ -1691,25 +1718,32 @@ impl TypedExp {
                             args: arg_types
                               .into_iter()
                               .zip(arg_names.iter())
-                              .map(|(t, (_, arg_source_trace))| {
-                                Ok((
-                                  Variable {
-                                    kind: VariableKind::Let,
-                                    var_type: match t {
-                                      Some(t) => t
-                                        .concretize(
-                                          skolems,
-                                          typedefs,
-                                          arg_source_trace.clone(),
-                                        )?
-                                        .known()
-                                        .into(),
-                                      None => TypeState::Unknown.into(),
+                              .zip(arg_annotations.iter())
+                              .map(
+                                |((t, (_, arg_source_trace)), annotation)| {
+                                  Ok((
+                                    Variable {
+                                      kind: if annotation.var {
+                                        VariableKind::Var
+                                      } else {
+                                        VariableKind::Let
+                                      },
+                                      var_type: match t {
+                                        Some(t) => t
+                                          .concretize(
+                                            skolems,
+                                            typedefs,
+                                            arg_source_trace.clone(),
+                                          )?
+                                          .known()
+                                          .into(),
+                                        None => TypeState::Unknown.into(),
+                                      },
                                     },
-                                  },
-                                  vec![],
-                                ))
-                              })
+                                    vec![],
+                                  ))
+                                },
+                              )
                               .collect::<Result<Vec<_>, _>>()?,
                             return_type: concrete_return_type.clone(),
                           }))
@@ -4057,6 +4091,46 @@ impl TypedExp {
   /// `continue` or `discard`, so it never produces a value: it is one of
   /// those, or a `let`/block ending in one, or a `match` whose every arm
   /// does.
+  /// For a function expression (a `defn`'s or a lambda's), rebinds each
+  /// owned `@var` parameter as a `var` of the same name at the top of its
+  /// body, so the body can assign it; callers see no difference.
+  pub(crate) fn wrap_mutable_params(&mut self) {
+    let ExpKind::Function(arg_names, body) = &mut self.kind else {
+      return;
+    };
+    let Type::Function(f) = self.data.unwrap_known() else {
+      return;
+    };
+    let mutable_args: Vec<_> = f
+      .args
+      .iter()
+      .zip(arg_names.iter())
+      .filter(|((var, _), _)| {
+        var.kind == VariableKind::Var
+          && var.var_type.ownership == Ownership::Owned
+      })
+      .map(|((var, _), (arg_name, _))| (arg_name.clone(), var.var_type.clone()))
+      .collect();
+    if mutable_args.is_empty() {
+      return;
+    }
+    take(body, |body| {
+      let b = ExpBuilder::at(&body.source_trace);
+      let data = body.data.clone();
+      let bindings = mutable_args
+        .into_iter()
+        .map(|(arg_name, arg_type)| {
+          (
+            arg_name.clone(),
+            SourceTrace::empty(),
+            VariableKind::Var,
+            b.with_data(ExpKind::Name(arg_name), arg_type),
+          )
+        })
+        .collect();
+      b.with_data(ExpKind::Let(bindings, body), data).into()
+    });
+  }
   fn always_diverges(&self) -> bool {
     match &self.kind {
       Break | Continue | Discard | Return(_) => true,

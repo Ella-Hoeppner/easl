@@ -6022,50 +6022,27 @@ impl Program {
       }
     }
   }
+  /// Rebinds every owned `@var` parameter, of a `defn` or a lambda, as a
+  /// `var` at the top of its function's body (`wrap_mutable_params`).
   fn wrap_mutable_function_args(&mut self) {
+    let wrap = |exp: &mut TypedExp| {
+      exp
+        .walk_mut(&mut |exp| {
+          exp.wrap_mutable_params();
+          Ok::<bool, Never>(true)
+        })
+        .unwrap();
+    };
     for signature in self.abstract_functions_iter() {
       if let FunctionImplementationKind::Composite(implementation) =
         &signature.read().unwrap().implementation
       {
-        let mut implementation = implementation.write().unwrap();
-        if let Type::Function(f) =
-          &mut implementation.expression.data.unwrap_known()
-          && let ExpKind::Function(arg_names, body) =
-            &mut implementation.expression.kind
-        {
-          let mutable_args: Vec<_> = f
-            .args
-            .iter()
-            .zip(arg_names.iter())
-            .filter_map(|((var, _), arg_name)| {
-              if var.kind == VariableKind::Var
-                && var.var_type.ownership == Ownership::Owned
-              {
-                Some((arg_name.clone(), var.var_type.clone()))
-              } else {
-                None
-              }
-            })
-            .collect();
-          if mutable_args.len() > 0 {
-            take(body, |body| {
-              let b = ExpBuilder::at(&body.source_trace);
-              let data = body.data.clone();
-              let bindings = mutable_args
-                .into_iter()
-                .map(|((arg_name, _), arg_type)| {
-                  (
-                    arg_name.clone(),
-                    SourceTrace::empty(),
-                    VariableKind::Var,
-                    b.with_data(ExpKind::Name(arg_name), arg_type),
-                  )
-                })
-                .collect();
-              b.with_data(ExpKind::Let(bindings, body), data).into()
-            });
-          }
-        }
+        wrap(&mut implementation.write().unwrap().expression);
+      }
+    }
+    for var in self.top_level_vars.iter_mut() {
+      if let Some(value) = &mut var.value {
+        wrap(value);
       }
     }
   }

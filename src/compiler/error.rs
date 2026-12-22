@@ -583,6 +583,11 @@ pub enum CompileErrorKind {
      with a variable for the reference to refer to"
   )]
   EntryPointTakesReference,
+  #[error(
+    "A lambda's parameters take only `@var`: `@ref`, and attributes like \
+     `@{{builtin …}}` (on a parameter or the return type), need a `defn`"
+  )]
+  AnnotatedLambdaParameter,
   #[error("Duplicate {0} builtin attribute \"{1}\"")]
   DuplicateBuiltinAttribute(InputOrOutput, String),
   #[error("Builtin value \"{0}\" isn't a valid {2} for stage \"{1}\"")]

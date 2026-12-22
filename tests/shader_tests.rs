@@ -1493,6 +1493,10 @@ error_test!(
   CompileErrorKind::CpuEntryHasArguments
 );
 error_test!(
+  annotated_lambda_parameter_failure,
+  CompileErrorKind::AnnotatedLambdaParameter
+);
+error_test!(
   system_entropy_outside_main_failure,
   CompileErrorKind::CPUExclusiveFunctionInAudioFunction(
     "system-entropy".to_string()
