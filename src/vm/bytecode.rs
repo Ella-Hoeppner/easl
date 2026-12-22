@@ -462,8 +462,11 @@ pub enum Op {
   InputSampleRate,
   OutputSampleRate,
   // `(unix-time)`, in both modes: the host's clock (`VmHost::unix_time`),
-  // written to `return_position`.
+  // its seconds written to `return_position`.
   UnixTime,
+  // `(precise-unix-time)`, in both modes: the host's clock, its seconds
+  // and nanoseconds written to `return_position` and the slot after it.
+  PreciseUnixTime,
 
   // Host interface (CPU-runtime mode only; never emitted for audio).
   // `arg_positions[0]` indexes `Code::host_ops`. Everything the CPU
@@ -703,6 +706,7 @@ impl Instruction {
       | Op::InputSampleRate
       | Op::OutputSampleRate
       | Op::UnixTime => r,
+      Op::PreciseUnixTime => r + 1,
       // The message kind in `return_position` is an immediate.
       Op::SendMidi => a0.max(a1).max(a2),
       // The var's slots are a global's, covered by the globals' range.
@@ -1401,8 +1405,8 @@ pub enum Trap {
     channel: u32,
     channels: u32,
   },
-  /// `(unix-time)` with no clock to read, or one outside what a `u32` of
-  /// seconds since 1970 holds.
+  /// `(unix-time)` or `(precise-unix-time)` with no clock to read, or one
+  /// outside what a `u32` of seconds since 1970 holds.
   Clock,
 }
 
@@ -1447,8 +1451,8 @@ impl std::fmt::Display for Trap {
       ),
       Trap::Clock => write!(
         f,
-        "`unix-time` couldn't read the clock: there's none here, or it's \
-         set before 1970 or past 2106 (the most a u32 of seconds holds)"
+        "couldn't read the clock: there's none here, or it's set before \
+         1970 or past 2106 (the most a u32 of seconds holds)"
       ),
     }
   }
@@ -1542,9 +1546,9 @@ pub(crate) trait VmHost {
   fn input_sample_rate(&mut self) -> f32;
   /// The audio output's sample rate (`Op::OutputSampleRate`).
   fn output_sample_rate(&mut self) -> f32;
-  /// The current time in seconds since 1970-01-01 UTC, or `None` without a
-  /// clock (`Op::UnixTime`).
-  fn unix_time(&mut self) -> Option<u32>;
+  /// The current time, or `None` without a clock (`Op::UnixTime`,
+  /// `Op::PreciseUnixTime`).
+  fn unix_time(&mut self) -> Option<UnixInstant>;
 }
 
 /// Host for pure-math execution (audio, tests): host calls never occur.
@@ -1575,7 +1579,7 @@ impl VmHost for NoopHost {
   fn output_sample_rate(&mut self) -> f32 {
     unreachable!("output sample rate read in hostless VM execution")
   }
-  fn unix_time(&mut self) -> Option<u32> {
+  fn unix_time(&mut self) -> Option<UnixInstant> {
     unreachable!("clock read in hostless VM execution")
   }
 }
@@ -1593,21 +1597,33 @@ pub struct AudioHost<'a> {
   pub unix_clock: UnixClock,
 }
 
-/// A clock giving the current time in seconds since 1970-01-01 UTC, or
-/// `None` when it can't (`unix-time`).
-pub type UnixClock = fn() -> Option<u32>;
+/// A moment as whole seconds since 1970-01-01 UTC and the nanoseconds
+/// past that second (`unix-time` reads the first, `precise-unix-time`
+/// both). How many of the nanoseconds' digits mean anything is the clock's
+/// precision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnixInstant {
+  pub seconds: u32,
+  pub nanoseconds: u32,
+}
+
+/// A clock giving the current time, or `None` when it can't.
+pub type UnixClock = fn() -> Option<UnixInstant>;
 
 /// The system clock, as a `UnixClock`: `None` before 1970 or past 2106.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn system_unix_time() -> Option<u32> {
-  let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-  u32::try_from(seconds).ok()
+pub fn system_unix_time() -> Option<UnixInstant> {
+  let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+  Some(UnixInstant {
+    seconds: u32::try_from(elapsed.as_secs()).ok()?,
+    nanoseconds: elapsed.subsec_nanos(),
+  })
 }
 
 /// wasm has no clock of its own to read: the web runtime gives its IO
 /// manager and audio driver the browser's.
 #[cfg(target_arch = "wasm32")]
-pub fn system_unix_time() -> Option<u32> {
+pub fn system_unix_time() -> Option<UnixInstant> {
   None
 }
 impl VmHost for AudioHost<'_> {
@@ -1636,7 +1652,7 @@ impl VmHost for AudioHost<'_> {
   fn output_sample_rate(&mut self) -> f32 {
     self.output_rate
   }
-  fn unix_time(&mut self) -> Option<u32> {
+  fn unix_time(&mut self) -> Option<UnixInstant> {
     (self.unix_clock)()
   }
 }
@@ -2695,8 +2711,16 @@ impl BytecodeProgram {
             host.output_sample_rate().to_bits();
         }
         Op::UnixTime => match host.unix_time() {
-          Some(seconds) => {
-            stack[instruction.return_position as usize] = seconds
+          Some(now) => {
+            stack[instruction.return_position as usize] = now.seconds
+          }
+          None => trap!(Trap::Clock),
+        },
+        Op::PreciseUnixTime => match host.unix_time() {
+          Some(now) => {
+            let at = instruction.return_position as usize;
+            stack[at] = now.seconds;
+            stack[at + 1] = now.nanoseconds;
           }
           None => trap!(Trap::Clock),
         },

@@ -572,6 +572,10 @@ error_test!(
     "reads the clock".to_string()
   ),
   CompileErrorKind::ImpureInitializer(
+    "started-precisely-at".to_string(),
+    "reads the clock".to_string()
+  ),
+  CompileErrorKind::ImpureInitializer(
     "both".to_string(),
     "prints and writes `counter`".to_string()
   )
@@ -1399,6 +1403,9 @@ error_test!(
   unix_time_in_shader_failure,
   CompileErrorKind::CPUExclusiveFunctionInGPUEntryPoint(
     "unix-time".to_string()
+  ),
+  CompileErrorKind::CPUExclusiveFunctionInGPUEntryPoint(
+    "precise-unix-time".to_string()
   )
 );
 error_test!(

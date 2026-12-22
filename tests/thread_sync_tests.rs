@@ -30,10 +30,11 @@ use easl::external::{ExternalVarError, ExternalVars};
 use easl::interpreter::{
   AudioStreamSettings, BufferUpload, CaptureIO, CpuRuntime, DrawGeometry,
   EvalError, EvalException, FrameDriver, GpuBindingInfo, GpuEntryInfo,
-  IOManager, MidiNoteState, MidiState, Primitive, StdoutIO, TEST_UNIX_TIME,
+  IOManager, MidiNoteState, MidiState, Primitive, StdoutIO, TEST_UNIX_INSTANT,
   Value, WindowEvent, run_program_entry_with_io_runtime_and_external_from_path,
 };
 use easl::render_settings::RenderSettings;
+use easl::vm::bytecode::UnixInstant;
 use std::fs;
 use std::path::Path;
 
@@ -230,7 +231,7 @@ impl ThreadSyncIO {
       Some(Arc::new(self.spoofed_midi.clone().unwrap_or_default()));
     driver.audio_input_override = self.spoofed_audio_input.clone();
     driver.midi_out_capture = Some(vec![]);
-    driver.unix_clock = || Some(TEST_UNIX_TIME);
+    driver.unix_clock = || Some(TEST_UNIX_INSTANT);
   }
 
   fn run_audio_batch(&mut self, frames: usize) {
@@ -305,8 +306,8 @@ impl IOManager for ThreadSyncIO {
     self.trace.push(format!("print: {s}"));
   }
 
-  fn unix_time(&mut self) -> Option<u32> {
-    Some(TEST_UNIX_TIME)
+  fn unix_time(&mut self) -> Option<UnixInstant> {
+    Some(TEST_UNIX_INSTANT)
   }
 
   fn send_midi(&mut self, bytes: &[u8]) {

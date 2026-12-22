@@ -1,9 +1,19 @@
-; `unix-time` asks the browser's clock: it's after 2026-01-01 and before
-; 2106, and two reads a moment apart differ by little.
+; `unix-time` and `precise-unix-time` ask the browser's clock: it's after
+; 2026-01-01 and before 2106, two reads a moment apart differ by little
+; and don't go backwards, and the precise reading's nanoseconds are under a
+; second.
 @cpu
 (defn main []
   (let [first (unix-time)
-        second (unix-time)]
+        second (unix-time)
+        before (precise-unix-time)
+        after (precise-unix-time)]
     (print (&& (> first 1767225600u)
                (< first 4000000000u)))
-    (print (<= (- second first) 1u))))
+    (print (<= (- second first) 1u))
+    (print (&& (< before.y 1000000000u)
+               (< after.y 1000000000u)))
+    (print (<= (- before.x first) 1u))
+    (print (|| (> after.x before.x)
+               (&& (== after.x before.x)
+                   (>= after.y before.y))))))

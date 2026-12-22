@@ -1,11 +1,17 @@
-; `unix-time` is the current time in seconds since 1970-01-01 UTC. The test
-; runtimes report 2026-01-01 00:00:00 UTC, so this output is deterministic.
+; `unix-time` is the current time in seconds since 1970-01-01 UTC, and
+; `precise-unix-time` the same reading as those seconds and the nanoseconds
+; past them. The test runtimes report 2026-01-01 00:00:00.123456789 UTC, so
+; this output is deterministic.
 (defn days-since-1970 []: u32
   (/ (unix-time) 86400u))
 
 @cpu
 (defn main []
-  (let [now (unix-time)]
+  (let [now (unix-time)
+        precisely (precise-unix-time)]
     (print now)
     (print (days-since-1970))
-    (print (% now 86400u))))
+    (print (% now 86400u))
+    (print precisely)
+    (print (== precisely.x now))
+    (print (/ precisely.y 1000000u))))

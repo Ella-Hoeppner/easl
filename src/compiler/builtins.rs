@@ -3469,14 +3469,32 @@ fn shader_dispatch_functions() -> Vec<AbstractFunctionSignature> {
       ..Default::default()
     },
     // `unix-time` is the current time as seconds since 1970-01-01 UTC (the
-    // system clock natively, `Date.now()` on the web); a `u32` lasts until
-    // 2106. The VM reads it through its host (`Op::UnixTime`), so it has no
-    // WGSL or C form: CPU-exclusive, allowed in audio.
+    // system clock natively, the browser's on the web); a `u32` lasts until
+    // 2106. `precise-unix-time` is the same reading as a `vec2u` of those
+    // seconds and the nanoseconds past them, as precise as the clock is.
+    // The VM reads them through its host (`Op::UnixTime`,
+    // `Op::PreciseUnixTime`), so they have no WGSL or C form:
+    // CPU-exclusive, allowed in audio.
     AbstractFunctionSignature {
       name: "unix-time".into(),
       return_type: AbstractType::Type(Type::U32),
       implementation: FunctionImplementationKind::Builtin {
         effect_type: Effect::CPUExclusiveFunction("unix-time".into()).into(),
+        target_configuration: FunctionTargetConfiguration::Default,
+        target_specific_emulations: HashSet::new(),
+      },
+      ..Default::default()
+    },
+    AbstractFunctionSignature {
+      name: "precise-unix-time".into(),
+      return_type: AbstractType::AbstractStruct(
+        vec2()
+          .fill_abstract_generics(vec![AbstractType::Type(Type::U32)])
+          .into(),
+      ),
+      implementation: FunctionImplementationKind::Builtin {
+        effect_type: Effect::CPUExclusiveFunction("precise-unix-time".into())
+          .into(),
         target_configuration: FunctionTargetConfiguration::Default,
         target_specific_emulations: HashSet::new(),
       },

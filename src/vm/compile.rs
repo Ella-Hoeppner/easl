@@ -1774,10 +1774,15 @@ impl BytecodeCompilationState {
       });
       return None;
     }
-    if f_name == "unix-time" {
-      let dest = self.take_stack_slot(1);
+    if f_name == "unix-time" || f_name == "precise-unix-time" {
+      let precise = f_name == "precise-unix-time";
+      let dest = self.take_stack_slot(if precise { 2 } else { 1 });
       self.push_instruction(Instruction {
-        op: Op::UnixTime,
+        op: if precise {
+          Op::PreciseUnixTime
+        } else {
+          Op::UnixTime
+        },
         arg_positions: [0; 3],
         return_position: dest,
       });

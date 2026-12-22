@@ -9,22 +9,47 @@ use easl::{
     WindowEvent,
   },
   thread_sync::AtomicWords,
+  vm::bytecode::UnixInstant,
   window::GpuCore,
 };
 
-use js_sys::Function;
-use wasm_bindgen::JsValue;
+use js_sys::{Date, Function, Reflect};
+use wasm_bindgen::{JsCast, JsValue};
 
 use crate::atomics::SharedArrayWords;
 
-/// The browser's clock, `Date.now()`, in whole seconds since 1970: what
-/// `unix-time` reads on the web, on the page and in the audio worklet
-/// (which has no clock of its own for the VM to read).
-pub(crate) fn browser_unix_time() -> Option<u32> {
-  let seconds = (js_sys::Date::now() / 1000.).floor();
-  (0. ..4_294_967_296.)
-    .contains(&seconds)
-    .then_some(seconds as u32)
+/// The browser's clock: what `unix-time` and `precise-unix-time` read on
+/// the web, on the page and in the audio worklet (which has no clock of its
+/// own for the VM to read). The page has `performance.timeOrigin +
+/// performance.now()`, which browsers coarsen to between 5 and 100
+/// microseconds; the worklet has no `performance`, so it has `Date.now()`'s
+/// milliseconds.
+pub(crate) fn browser_unix_time() -> Option<UnixInstant> {
+  let milliseconds = performance_milliseconds().unwrap_or_else(Date::now);
+  let seconds = (milliseconds / 1000.).floor();
+  (0. ..4_294_967_296.).contains(&seconds).then(|| UnixInstant {
+    seconds: seconds as u32,
+    nanoseconds: (((milliseconds - seconds * 1000.) * 1_000_000.) as u32)
+      .min(999_999_999),
+  })
+}
+
+/// Milliseconds since 1970 by the global scope's `performance`, when it has
+/// one.
+fn performance_milliseconds() -> Option<f64> {
+  let performance =
+    Reflect::get(&js_sys::global(), &"performance".into()).ok()?;
+  if performance.is_undefined() {
+    return None;
+  }
+  let origin = Reflect::get(&performance, &"timeOrigin".into())
+    .ok()?
+    .as_f64()?;
+  let now: Function = Reflect::get(&performance, &"now".into())
+    .ok()?
+    .dyn_into()
+    .ok()?;
+  Some(origin + now.call0(&performance).ok()?.as_f64()?)
 }
 
 /// The web runtime's IO manager. GPU work and window/input queries go
@@ -257,7 +282,7 @@ impl IOManager for WebIO {
       .map_or_else(|| self.sample_rate(), |rate| rate as f32)
   }
 
-  fn unix_time(&mut self) -> Option<u32> {
+  fn unix_time(&mut self) -> Option<UnixInstant> {
     browser_unix_time()
   }
 

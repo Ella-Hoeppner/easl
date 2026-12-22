@@ -78,6 +78,9 @@
 (def started-at: u32
      (unix-time))
 
+(def started-precisely-at: vec2u
+     (precise-unix-time))
+
 @local
 (var both: u32
      (+ (shout 2u) (next-id)))

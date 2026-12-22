@@ -1,10 +1,15 @@
-; `unix-time` in the audio worklet reads the browser's clock (the page
-; gives the worklet's audio driver `Date.now()`, the VM having none of its
-; own there): it agrees with the page's to within a second.
+; `unix-time` and `precise-unix-time` in the audio worklet read the
+; browser's clock (the page gives the worklet's audio driver `Date.now()`,
+; the VM having none of its own there): they agree with the page's to
+; within a second, and the precise reading's nanoseconds are under a second.
 (var heard: u32)
+
+(var heard-precisely: vec2u)
 
 (defn listen []: f32
   (= heard (unix-time))
+  (= heard-precisely
+     (precise-unix-time))
   0.)
 
 @cpu
@@ -12,8 +17,12 @@
   (start-audio listen)
   (spawn-window (fn []
                   (when (> heard 0u)
-                    (let [now (unix-time)]
+                    (let [now (unix-time)
+                          precisely heard-precisely]
                       (print (&& (> heard 1767225600u)
                                  (<= (max now heard)
-                                     (+ (min now heard) 1u)))))
+                                     (+ (min now heard) 1u))
+                                 (<= (max precisely.x heard)
+                                     (+ (min precisely.x heard) 1u))
+                                 (< precisely.y 1000000000u))))
                     (close-window)))))

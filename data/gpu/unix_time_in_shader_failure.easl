@@ -1,7 +1,9 @@
-; `unix-time` reads the CPU's clock: shaders can't call it (audio code can).
+; `unix-time` and `precise-unix-time` read the CPU's clock: shaders can't
+; call them (audio code can).
 @compute
 (defn stamp []
-  (let [now (unix-time)]
+  (let [now (unix-time)
+        precisely (precise-unix-time)]
     ()))
 
 @cpu

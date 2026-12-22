@@ -225,17 +225,23 @@ cpu_test!(shift_operands);
 cpu_test!(system_entropy);
 cpu_test!(unix_time);
 
-/// The real IO manager's `unix-time` reads the system clock.
+/// The real IO manager's `unix-time` and `precise-unix-time` read the
+/// system clock, to within its precision (two readings a moment apart
+/// differ by less than a second, and the later isn't earlier).
 #[test]
 fn unix_time_reads_the_clock() {
-  let expected = SystemTime::now()
-    .duration_since(UNIX_EPOCH)
-    .unwrap()
-    .as_secs();
-  let read = StdoutIO::new().unix_time().unwrap() as u64;
+  let as_nanoseconds = |seconds: u64, nanoseconds: u32| {
+    seconds * 1_000_000_000 + nanoseconds as u64
+  };
+  let before = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+  let read = StdoutIO::new().unix_time().unwrap();
+  let after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+  assert!(read.nanoseconds < 1_000_000_000, "read {read:?}");
+  let read = as_nanoseconds(read.seconds as u64, read.nanoseconds);
   assert!(
-    read.abs_diff(expected) <= 1,
-    "unix-time read {read}, the clock {expected}"
+    as_nanoseconds(before.as_secs(), before.subsec_nanos()) <= read
+      && read <= as_nanoseconds(after.as_secs(), after.subsec_nanos()),
+    "read {read}ns, between {before:?} and {after:?}"
   );
 }
 

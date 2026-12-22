@@ -601,7 +601,7 @@ impl Program {
 /// rates are known only once the program runs, and the program's own rate
 /// once it has run `set-sample-rate`, if it does. System entropy and the
 /// clock are too: each thread running the initializers would read its own.
-const INPUT_BUILTINS: [(&str, &str); 13] = [
+const INPUT_BUILTINS: [(&str, &str); 14] = [
   ("audio-time", "the audio clock"),
   ("audio-input", "audio input"),
   ("audio-input-channel-count", "audio input"),
@@ -615,6 +615,7 @@ const INPUT_BUILTINS: [(&str, &str); 13] = [
   ("output-sample-rate", "the sample rate"),
   ("system-entropy", "system entropy"),
   ("unix-time", "the clock"),
+  ("precise-unix-time", "the clock"),
 ];
 
 impl TypedExp {
