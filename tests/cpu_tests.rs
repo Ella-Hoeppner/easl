@@ -182,6 +182,7 @@ cpu_test!(enum_string_payload);
 cpu_test!(def_forward_reference);
 cpu_test!(def_array_size_arithmetic);
 cpu_test!(nested_store_in_place);
+cpu_test!(unit_payload_variants);
 cpu_test!(empty_dyn_array_assignment);
 cpu_test!(multi_value_variants);
 cpu_test!(multi_value_variants_generic);

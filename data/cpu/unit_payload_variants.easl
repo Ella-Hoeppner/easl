@@ -1,0 +1,68 @@
+; A generic variant whose payload is `()` (`Some` in `(Option ())`) is still
+; a data variant with a constructor, distinct from the unit variant `None`:
+; in WGSL, where unit variants are constants, the two once collided
+; (`Some_Unit` defined twice), and `Some` printed, compared, and matched like
+; a unit variant. The helpers are GPU-valid, so the harness's WGSL check
+; covers them.
+(struct Marker)
+
+; A payload written as `()`, or of a type holding no data, is still a
+; payload: only a variant declared without one is a unit variant.
+(enum Signal
+  (Raised ())
+  (Marked Marker)
+  Lowered)
+
+(defn flag [on: bool]: (Option ())
+  (if on
+    (Some ())
+    None))
+
+(defn count-set [flags: [4: (Option ())]]: u32
+  (let [@var n 0u]
+    (for [i 0u (< i 4u) (+= i 1u)]
+      (match (flags i)
+        (Some marker) (+= n 1u)
+        None ()))
+    n))
+
+(defn first-set [flags: [4: (Option ())]]: i32
+  (let [@var found -1i]
+    (for [i 0u (< i 4u) (+= i 1u)]
+      (when (and (< found 0i)
+                 (== (flags i) (Some ())))
+        (= found (i32 i))))
+    found))
+
+@cpu
+(defn main []
+  (let [flags [(flag false)
+               (flag true)
+               None
+               (Some ())]
+        entries: [(Option ())] ~[None (Some ()) None None]]
+    (print flags)
+    (print entries)
+    (print (count-set flags))
+    (print (first-set flags))
+    (print (== (flag true) (Some ())))
+    (print (!= (flag false) (Some ())))
+    (print (string (flag true)))
+    (let [back: (Option ()) (parse (string (flag true)))
+          none: (Option ()) (parse "None")]
+      (print back)
+      (print none))
+    (let [signals [(Signal/Raised ())
+                   (Signal/Marked (Marker))
+                   Signal/Lowered]
+          marked: (Option Marker) (Some (Marker))]
+      (print signals)
+      (print marked)
+      (for [i 0u (< i 3u) (+= i 1u)]
+        (print (match (signals i)
+                 (Signal/Raised r) 1u
+                 (Signal/Marked m) 2u
+                 Signal/Lowered 3u)))
+      (print (== (signals 0u)
+                 (Signal/Raised ())))
+      (print (== (signals 1u) (signals 0u))))))

@@ -72,7 +72,7 @@ pub(crate) fn written_unitlike(t: &Type) -> Option<String> {
       let variant = e.variants.first()?;
       let name = display_name(&variant.name);
       match variant.inner_type.unwrap_known() {
-        Type::Unit => name.to_string(),
+        _ if e.is_unit_variant(0) => name.to_string(),
         Type::Struct(s) if variant.several_values => written_application(
           name,
           s.fields
@@ -374,17 +374,18 @@ fn read_enum(tree: &EaslTree, e: &Enum) -> Result<Value, String> {
       ));
     }
   };
-  let Some(variant) = e.variants.iter().find(|v| names(written, &v.name))
+  let Some(index) = e.variants.iter().position(|v| names(written, &v.name))
   else {
     return Err(format!(
       "`{written}` isn't a variant of `{}`",
       display_name(&e.name)
     ));
   };
+  let variant = &e.variants[index];
   let inner = variant.inner_type.unwrap_known();
   let payload = match (&inner, args) {
-    (Type::Unit, []) => Value::Unit,
-    (Type::Unit, _) => {
+    _ if e.is_unit_variant(index) && args.is_empty() => Value::Unit,
+    _ if e.is_unit_variant(index) => {
       return Err(format!(
         "`{written}` holds no value, but the text gives {}",
         args.len()

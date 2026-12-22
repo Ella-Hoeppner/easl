@@ -102,14 +102,17 @@ impl UntypedEnumVariant {
     typedefs: &TypeDefs,
     skolems: &Vec<(Arc<str>, Vec<TypeConstraint>)>,
   ) -> CompileResult<AbstractEnumVariant> {
+    let unit = self.type_ast.is_none();
+    let inner_type = if let Some(type_ast) = self.type_ast {
+      AbstractType::from_easl_tree(type_ast, typedefs, skolems)?
+    } else {
+      AbstractType::Type(Type::Unit)
+    };
     Ok(AbstractEnumVariant {
       name: self.name,
       source: self.source,
-      inner_type: if let Some(type_ast) = self.type_ast {
-        AbstractType::from_easl_tree(type_ast, typedefs, skolems)?
-      } else {
-        AbstractType::Type(Type::Unit)
-      },
+      unit,
+      inner_type,
       several_values: self.packed_constructor.is_some(),
       packed_constructor: self.packed_constructor,
     })
@@ -307,6 +310,11 @@ pub struct AbstractEnumVariant {
   /// Whether the variant holds several values, `inner_type` being their
   /// payload struct (see `EnumVariant::several_values`).
   pub(crate) several_values: bool,
+  /// Whether the variant was declared without a payload: a unit variant,
+  /// which is a constant. Kept through instantiation, since a generic
+  /// filled with `()` makes a payload `()` too: `Some` in `(Option ())`
+  /// keeps its constructor.
+  pub(crate) unit: bool,
 }
 
 impl AbstractEnumVariant {
@@ -354,6 +362,7 @@ impl AbstractEnumVariant {
       inner_type: self.inner_type.fill_abstract_generics(generics),
       packed_constructor: self.packed_constructor,
       several_values: self.several_values,
+      unit: self.unit,
     }
   }
 }
@@ -536,11 +545,13 @@ impl AbstractEnum {
     self
       .variants
       .iter()
-      .find(|variant| {
-        variant.inner_type == AbstractType::Type(Type::Unit)
-          && &*variant.name == name
-      })
-      .is_some()
+      .enumerate()
+      .any(|(i, variant)| self.is_unit_variant(i) && &*variant.name == name)
+  }
+  /// Whether the variant at `index` is a unit variant
+  /// (`AbstractEnumVariant::unit`).
+  pub(crate) fn is_unit_variant(&self, index: usize) -> bool {
+    self.variants[index].unit
   }
   pub(crate) fn original_ancestor(&self) -> &Self {
     &self
@@ -721,7 +732,7 @@ impl AbstractEnum {
           .iter()
           .enumerate()
           .map(|(i, variant)| {
-            Ok(if variant.inner_type == AbstractType::Type(Type::Unit) {
+            Ok(if self.is_unit_variant(i) {
               let generic_arg_names = self.generic_arg_monomorphized_names(
                 &field_types,
                 names,
@@ -981,6 +992,11 @@ impl PartialEq for Enum {
 }
 
 impl Enum {
+  /// Whether the variant at `index` was declared without a payload
+  /// (`AbstractEnum::is_unit_variant`).
+  pub(crate) fn is_unit_variant(&self, index: usize) -> bool {
+    self.abstract_ancestor.is_unit_variant(index)
+  }
   pub fn compatible(&self, other: &Self) -> bool {
     self.variants.iter().zip(other.variants.iter()).fold(
       self.name == other.name,
@@ -1146,9 +1162,11 @@ impl EnumComparisons {
         target,
       );
     let mut arms = vec![];
-    for variant in enum_type.variants.iter() {
+    for (i, variant) in enum_type.variants.iter().enumerate() {
       let payload = variant.inner_type.unwrap_known();
-      let (pattern, other_pattern, payloads_equal) = if payload == Type::Unit {
+      let (pattern, other_pattern, payloads_equal) = if enum_type
+        .is_unit_variant(i)
+      {
         let unit_name = program.names.write().unwrap().get_monomorphized_name(
           variant.name.clone(),
           generic_arg_names.clone(),
@@ -1268,6 +1286,10 @@ impl EnumComparisons {
         None,
       )
     };
+    // A type with one value: its values are always equal.
+    if t.is_unitlike(&mut program.names.write().unwrap()) {
+      return Some(b.bool(true));
+    }
     match t {
       Type::Bool | Type::F32 | Type::I32 | Type::U32 | Type::String => {
         Some(b.call(&builtin("==", t), vec![x, y], &Type::Bool))

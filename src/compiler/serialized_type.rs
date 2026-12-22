@@ -41,13 +41,16 @@ enum SerializedType {
   Array(Option<u32>, Box<SerializedType>),
 }
 
-/// An enum variant: its name, its payload, and whether that's a struct of
-/// several values (`EnumVariant::several_values`, which printing reads).
+/// An enum variant: its name, its payload, whether that's a struct of
+/// several values (`EnumVariant::several_values`, which printing reads), and
+/// whether it's a unit variant (`AbstractEnumVariant::unit`, which printing
+/// and reading text read).
 #[derive(Serialize, Deserialize)]
 struct SerializedVariant {
   name: Arc<str>,
   payload: SerializedType,
   several_values: bool,
+  unit: bool,
 }
 
 impl SerializedType {
@@ -76,10 +79,12 @@ impl SerializedType {
         variants: e
           .variants
           .iter()
-          .map(|variant| SerializedVariant {
+          .enumerate()
+          .map(|(i, variant)| SerializedVariant {
             name: variant.name.clone(),
             payload: known(&variant.inner_type),
             several_values: variant.several_values,
+            unit: e.is_unit_variant(i),
           })
           .collect(),
       },
@@ -164,13 +169,14 @@ impl SerializedType {
         original_name,
         variants,
       } => {
-        let variants: Vec<(Arc<str>, Type, bool)> = variants
+        let variants: Vec<(Arc<str>, Type, bool, bool)> = variants
           .into_iter()
           .map(|variant| {
             (
               variant.name,
               variant.payload.into_type(),
               variant.several_values,
+              variant.unit,
             )
           })
           .collect();
@@ -182,12 +188,13 @@ impl SerializedType {
               generic_args: vec![],
               variants: variants
                 .iter()
-                .map(|(name, t, several_values)| AbstractEnumVariant {
+                .map(|(name, t, several_values, unit)| AbstractEnumVariant {
                   name: name.clone(),
                   source: SourceTrace::empty(),
                   inner_type: AbstractType::Type(t.clone()),
                   packed_constructor: None,
                   several_values: *several_values,
+                  unit: *unit,
                 })
                 .collect(),
               abstract_ancestor: ancestor,
@@ -204,7 +211,7 @@ impl SerializedType {
           name,
           variants: variants
             .into_iter()
-            .map(|(name, t, several_values)| EnumVariant {
+            .map(|(name, t, several_values, _)| EnumVariant {
               name,
               inner_type: TypeState::Known(t).into(),
               several_values,

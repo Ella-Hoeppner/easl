@@ -3440,10 +3440,15 @@ impl TypedExp {
                       )
                     }
                     ExpKind::Application(mut f, mut args) => {
-                      let Some((f, _, inner_value_name)) =
+                      // A payload holding no data was erased from the
+                      // pattern (`remove_unitlike_values`), leaving nothing
+                      // to bind.
+                      let inner_value_name =
                         Self::try_deconstruct_enum_pattern_mut(
                           &mut f, &mut args,
                         )
+                        .map(|(_, _, name)| name);
+                      let TypeState::Known(Type::Function(f)) = &f.data.kind
                       else {
                         panic!("invalid pattern type in enum match block")
                       };
@@ -3471,35 +3476,39 @@ impl TypedExp {
                       } else {
                         format!("case {discriminant}u")
                       };
-                      let compiled_inner_name = compile_word(inner_value_name);
                       let inner_type = variant.inner_type.unwrap_known();
-                      let binding_line = match target {
-                        CompilerTarget::C => {
-                          let type_name =
-                            inner_type.monomorphized_name(names, target);
-                          let compiled_scrutinee =
-                            scrutinee.clone().compile_value(names, target);
-                          format!(
-                            "{type_name} {compiled_inner_name};\n  \
+                      let binding_line = match inner_value_name {
+                        None => String::new(),
+                        Some(inner_value_name) => {
+                          let compiled_inner_name =
+                            compile_word(inner_value_name);
+                          match target {
+                            CompilerTarget::C => {
+                              let type_name =
+                                inner_type.monomorphized_name(names, target);
+                              let compiled_scrutinee =
+                                scrutinee.clone().compile_value(names, target);
+                              format!(
+                                "{type_name} {compiled_inner_name};\n  \
                              memcpy(&{compiled_inner_name}, \
                              &({compiled_scrutinee}).data[0], \
                              sizeof({compiled_inner_name}));"
-                          )
-                        }
-                        CompilerTarget::WGSL => {
-                          let bitcasted_value = inner_type
-                            .bitcasted_from_enum_data(
-                              scrutinee
-                                .clone()
-                                .compile(InnerExpression, names, target)
-                                .into(),
-                              &e,
-                              names,
-                              target,
-                            );
-                          // A `var`, so the payload is addressable when
-                          // it's passed to a `@ref` parameter.
-                          format!(
+                              )
+                            }
+                            CompilerTarget::WGSL => {
+                              let bitcasted_value = inner_type
+                                .bitcasted_from_enum_data(
+                                  scrutinee
+                                    .clone()
+                                    .compile(InnerExpression, names, target)
+                                    .into(),
+                                  &e,
+                                  names,
+                                  target,
+                                );
+                              // A `var`, so the payload is addressable when
+                              // it's passed to a `@ref` parameter.
+                              format!(
                             "var {compiled_inner_name} = {};",
                             bitcasted_value.compile(
                               ExpressionCompilationPosition::InnerExpression,
@@ -3507,8 +3516,10 @@ impl TypedExp {
                               target,
                             )
                           )
+                            }
+                            CompilerTarget::VM => panic!(),
+                          }
                         }
-                        CompilerTarget::VM => panic!(),
                       };
                       format!(
                         "{case_label}: {{\n  {binding_line}{}\n{finisher}}}",
@@ -3942,12 +3953,12 @@ impl TypedExp {
                       && e
                         .variants
                         .iter()
-                        .find(|variant| {
+                        .enumerate()
+                        .find(|(i, variant)| {
                           all_pattern_values
                             .iter()
                             .find(|pattern_value| {
-                              if variant.inner_type.unwrap_known() == Type::Unit
-                              {
+                              if e.is_unit_variant(*i) {
                                 if let ExpKind::Name(name) = pattern_value {
                                   *name == variant.name
                                 } else {

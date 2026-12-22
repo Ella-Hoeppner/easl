@@ -322,9 +322,12 @@ impl Folding<'_> {
           return not_constant;
         };
         let base = self.folder.base_names.get(name).unwrap_or(name);
-        let Some(variant) = e.variants.iter().position(|v| {
-          v.name == *base && v.inner_type.with_known(|t| *t == Type::Unit)
-        }) else {
+        let Some(variant) = e
+          .variants
+          .iter()
+          .enumerate()
+          .position(|(i, v)| v.name == *base && e.is_unit_variant(i))
+        else {
           return not_constant;
         };
         Ok(enum_value(t, variant, None))

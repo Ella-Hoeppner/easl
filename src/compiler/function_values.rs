@@ -3357,6 +3357,7 @@ impl<'p> Lowering<'p> {
           inner_type: AbstractType::Type(payload.clone()),
           packed_constructor: None,
           several_values: false,
+          unit: *payload == Type::Unit,
         })
         .collect(),
       abstract_ancestor: None,
@@ -3551,13 +3552,19 @@ impl<'p> Lowering<'p> {
         variants: variant_names
           .iter()
           .zip(payload_reps.iter())
-          .zip(e.variants.iter())
-          .map(|((n, p), original)| AbstractEnumVariant {
+          .zip(e.variants.iter().enumerate())
+          .map(|((n, p), (i, original))| AbstractEnumVariant {
             name: n.clone(),
             source: SourceTrace::empty(),
             inner_type: AbstractType::Type(p.clone()),
             packed_constructor: None,
             several_values: original.several_values,
+            // A payload whose function values lower to nothing makes a
+            // unit variant, which the lowering names as a constant; one
+            // that already was `()` keeps its constructor.
+            unit: e.is_unit_variant(i)
+              || (*p == Type::Unit
+                && original.inner_type.with_known(|t| *t != Type::Unit)),
           })
           .collect(),
         abstract_ancestor: None,
@@ -3966,10 +3973,9 @@ fn zero_value(t: &Type, source: &SourceTrace) -> Option<TypedExp> {
     Type::Enum(e) => {
       // A unit variant if there is one, else the first variant around a
       // zero payload.
-      if let Some(v) = e
-        .variants
-        .iter()
-        .find(|v| v.inner_type.unwrap_known() == Type::Unit)
+      if let Some(v) = (0..e.variants.len())
+        .find(|i| e.is_unit_variant(*i))
+        .map(|i| &e.variants[i])
       {
         b.name(&v.name, t)
       } else {

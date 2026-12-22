@@ -40,9 +40,8 @@ use crate::compiler::{
   program::{CompilerTarget, Program},
   structs::AbstractStruct,
   types::{
-    AbstractType, BufferLayout, ConcreteArraySize, ConstGenericResolution,
-    ExpTypeInfo, Type, TypeState, VariableKind,
-    wgsl_matrix_column_stride_in_u32s,
+    BufferLayout, ConcreteArraySize, ConstGenericResolution, ExpTypeInfo, Type,
+    TypeState, VariableKind, wgsl_matrix_column_stride_in_u32s,
   },
   vars::{GroupAndBinding, TopLevelVariableKind, VariableAddressSpace},
   wgsl::SAMPLE_RATE_VAR,
@@ -3408,14 +3407,16 @@ impl Value {
         )
       }
       (Value::Enum(variant, inner), Type::Enum(e)) => {
-        let enum_variant = e.variants.iter().find(|v| &*v.name == &**variant);
+        let index = e.variants.iter().position(|v| &*v.name == &**variant);
+        let enum_variant = index.map(|i| &e.variants[i]);
         let variant_type = enum_variant
           .map(|v| v.inner_type.kind.unwrap_known())
           .unwrap_or(Type::Unit);
         let several_values = enum_variant.is_some_and(|v| v.several_values);
+        let is_unit_variant = index.is_none_or(|i| e.is_unit_variant(i));
         let variant = display_name(variant);
         match (&variant_type, &**inner) {
-          (Type::Unit, _) => variant.to_string(),
+          _ if is_unit_variant => variant.to_string(),
           // A variant's several values print as themselves, not as the
           // struct holding them.
           (Type::Struct(s), Value::Struct(fields)) if several_values => {
@@ -6537,8 +6538,8 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
     {
       let mut unit_variant_names: HashSet<Arc<str>> = HashSet::new();
       for e in program.typedefs.enums.iter() {
-        for v in e.variants.iter() {
-          if v.inner_type == AbstractType::Type(Type::Unit) {
+        for (i, v) in e.variants.iter().enumerate() {
+          if e.is_unit_variant(i) {
             unit_variant_names.insert(v.name.clone());
             env.bind(
               v.name.clone(),

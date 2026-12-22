@@ -609,6 +609,7 @@ pub(crate) fn option_enum() -> AbstractEnum {
         inner_type: AbstractType::Type(Type::Unit),
         packed_constructor: None,
         several_values: false,
+        unit: true,
       },
       AbstractEnumVariant {
         name: "Some".into(),
@@ -616,6 +617,7 @@ pub(crate) fn option_enum() -> AbstractEnum {
         inner_type: AbstractType::Generic("T".into()),
         packed_constructor: None,
         several_values: false,
+        unit: false,
       },
     ],
     abstract_ancestor: None,
@@ -638,6 +640,7 @@ fn unit_enum(name: &str, variants: &[&str]) -> AbstractEnum {
         inner_type: AbstractType::Type(Type::Unit),
         packed_constructor: None,
         several_values: false,
+        unit: true,
       })
       .collect(),
     abstract_ancestor: None,

@@ -698,8 +698,8 @@ impl Program {
   pub(crate) fn with_enum(mut self, e: AbstractEnum) -> Self {
     if !self.typedefs.enums.contains(&e) {
       if !ABNORMAL_CONSTRUCTOR_STRUCTS.contains(&&*e.name.0) {
-        for variant in e.variants.iter() {
-          if variant.inner_type != AbstractType::Type(Type::Unit) {
+        for (i, variant) in e.variants.iter().enumerate() {
+          if !e.is_unit_variant(i) {
             self.add_abstract_function(Arc::new(RwLock::new(
               AbstractFunctionSignature {
                 // A variant holding several values is constructed through
