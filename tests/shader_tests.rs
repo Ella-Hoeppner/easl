@@ -1409,6 +1409,10 @@ error_test!(
   )
 );
 error_test!(
+  cpu_entry_arguments_failure,
+  CompileErrorKind::CpuEntryHasArguments
+);
+error_test!(
   system_entropy_outside_main_failure,
   CompileErrorKind::CPUExclusiveFunctionInAudioFunction(
     "system-entropy".to_string()

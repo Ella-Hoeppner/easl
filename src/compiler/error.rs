@@ -573,7 +573,10 @@ pub enum CompileErrorKind {
   CPUExclusiveFunctionInAudioFunction(String),
   #[error("CPU entry point must return unit")]
   CpuEntryHasReturnType,
-  #[error("CPU entry point may not have arguments")]
+  #[error(
+    "A CPU entry point takes no arguments, or one `[String]`: the \
+     program's command-line arguments"
+  )]
   CpuEntryHasArguments,
   #[error("Duplicate {0} builtin attribute \"{1}\"")]
   DuplicateBuiltinAttribute(InputOrOutput, String),

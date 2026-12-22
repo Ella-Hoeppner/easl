@@ -2289,6 +2289,35 @@ impl BytecodeProgram {
       .call_stack
       .push(self.code.functions[function_index].instructions.clone());
   }
+  /// Gives function `function_index`, a `@cpu` entry point, the program's
+  /// arguments when it takes them (its one argument, a `[String]`).
+  pub(crate) fn pass_arguments(
+    &mut self,
+    function_index: usize,
+    arguments: &[String],
+  ) {
+    let function = &self.code.functions[function_index];
+    if function.arg_words == 0 {
+      return;
+    }
+    let slot = function.first_arg_position as usize;
+    let strings = arguments
+      .iter()
+      .map(|argument| {
+        Some(Arc::new(HeapCell {
+          memory: DynMemory::Words(string_to_words(argument)),
+          stride: 1,
+        }))
+      })
+      .collect();
+    let array = Arc::new(HeapCell {
+      memory: DynMemory::Cells(strings),
+      stride: 1,
+    });
+    let id = alloc_heap_cell(&mut self.heap, &mut self.heap_free, array);
+    let old = std::mem::replace(&mut self.stack[slot], id);
+    release_heap_id(&mut self.heap, &mut self.heap_free, old);
+  }
   pub fn get_function_return_position(&self, function_index: usize) -> u16 {
     self.code.functions[function_index].return_position
   }

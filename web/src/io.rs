@@ -65,13 +65,16 @@ pub struct WebIO {
   inner: StdoutIO,
   /// Called with each printed line in place of the console.
   on_print: Option<Function>,
+  /// The page's `args` (`IOManager::arguments`).
+  arguments: Vec<String>,
 }
 
 impl WebIO {
-  pub fn new(on_print: Option<Function>) -> Self {
+  pub fn new(on_print: Option<Function>, arguments: Vec<String>) -> Self {
     Self {
       inner: StdoutIO::new(),
       on_print,
+      arguments,
     }
   }
 
@@ -93,6 +96,10 @@ fn blocking_readback() -> ! {
 }
 
 impl IOManager for WebIO {
+  fn arguments(&self) -> Vec<String> {
+    self.arguments.clone()
+  }
+
   fn println(&mut self, s: &str) {
     match &self.on_print {
       Some(on_print) => {

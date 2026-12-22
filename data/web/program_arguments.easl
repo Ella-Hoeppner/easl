@@ -1,0 +1,6 @@
+; A page's `args` reach a `@cpu` entry taking the program's arguments.
+@cpu
+(defn main [args: [String]]
+  (print args)
+  (let [scale: f32 (parse (args 1u))]
+    (print (* scale 2.))))

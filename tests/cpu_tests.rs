@@ -225,6 +225,63 @@ cpu_test!(shift_operands);
 cpu_test!(system_entropy);
 cpu_test!(unix_time);
 
+/// A `@cpu` entry taking a `[String]` receives the IO manager's arguments,
+/// on both runtimes and precompiled; one taking nothing ignores them.
+#[test]
+fn program_arguments() {
+  let Ok(Ok((_, Ok(mut program)))) =
+    load_easl_program_from_file(Path::new("./data/cpu/program_arguments.easl"))
+  else {
+    panic!("program_arguments didn't load");
+  };
+  let errors = program.validate_raw_program(CompilerTarget::WGSL);
+  assert!(errors.is_empty(), "compile errors: {errors:#?}");
+  common::assert_valid_wgsl(&program);
+  let given: Vec<String> = ["hello world", "1.5", "(vec2f 2. 3.)"]
+    .into_iter()
+    .map(String::from)
+    .collect();
+  let printed = |io: &StringIO| -> String {
+    io.events
+      .iter()
+      .filter_map(|event| match event {
+        IOEvent::Print(s) => Some(format!("{s}\n")),
+        _ => None,
+      })
+      .collect()
+  };
+  for (entry, arguments, expected) in [
+    (
+      "main",
+      given.clone(),
+      "[\"hello world\" \"1.5\" \"(vec2f 2. 3.)\"]\n3u\n\"hello world\"\n\
+       \"1.5\"\n\"(vec2f 2. 3.)\"\n3.\n(vec2f 3.5 4.5)\n",
+    ),
+    ("count", vec![], "0u\n"),
+    ("ignores", given.clone(), "\"no arguments\"\n"),
+    ("windowed", given.clone(), "\"frame 1: hello world\"\n"),
+    ("extended", vec!["a".to_string()], "[\"a\" \"!\"]\n"),
+  ] {
+    for runtime in [CpuRuntime::TreeWalking, CpuRuntime::BytecodeVm] {
+      let mut io = StringIO::new();
+      io.arguments = arguments.clone();
+      let (io, _) =
+        run_program_with_runtime(program.clone(), Some(entry), io, runtime)
+          .unwrap_or_else(|e| panic!("{entry} ({runtime:?}): {e:#?}"));
+      assert_eq!(printed(&io), expected, "{entry} ({runtime:?})");
+    }
+    let bytes = PrecompiledProgram::new(program.clone()).unwrap().to_bytes();
+    let precompiled = PrecompiledProgram::from_bytes(&bytes).unwrap();
+    let entry_name = precompiled.entry(Some(entry)).unwrap();
+    let mut io = StringIO::new();
+    io.arguments = arguments.clone();
+    let mut runtime =
+      VmCpuRuntime::from_precompiled(precompiled, io, None).unwrap();
+    runtime.run(&entry_name).unwrap();
+    assert_eq!(printed(&runtime.env.io), expected, "{entry} (precompiled)");
+  }
+}
+
 /// The real IO manager's `unix-time` and `precise-unix-time` read the
 /// system clock, to within its precision (two readings a moment apart
 /// differ by less than a second, and the later isn't earlier).

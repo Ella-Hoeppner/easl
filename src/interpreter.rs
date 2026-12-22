@@ -5148,6 +5148,11 @@ pub trait IOManager: Sized {
   fn unix_time(&mut self) -> Option<UnixInstant> {
     system_unix_time()
   }
+  /// The program's arguments, which a `@cpu` entry taking a `[String]`
+  /// receives (the CLI's after `--`; a web page's `args`). Default: none.
+  fn arguments(&self) -> Vec<String> {
+    vec![]
+  }
   /// A fresh random `u32` from the system (`system-entropy`). Default: the
   /// OS's random source (`getrandom`). Test managers return a fixed
   /// sequence instead, so goldens stay deterministic, and the web asks the
@@ -5223,6 +5228,9 @@ pub struct StdoutIO {
   reload_flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
   /// When set, the window will be created at this size without taking focus.
   window_hints: Option<((u32, u32), bool)>,
+  /// The program's arguments, which a `@cpu` entry taking a `[String]`
+  /// receives (`IOManager::arguments`).
+  pub arguments: Vec<String>,
 }
 
 impl StdoutIO {
@@ -5234,6 +5242,7 @@ impl StdoutIO {
       #[cfg(feature = "window")]
       reload_flag: None,
       window_hints: None,
+      arguments: vec![],
     }
   }
 
@@ -5249,6 +5258,7 @@ impl StdoutIO {
       gpu: None,
       reload_flag: Some(flag),
       window_hints: None,
+      arguments: vec![],
     }
   }
 
@@ -5260,6 +5270,10 @@ impl StdoutIO {
 }
 
 impl IOManager for StdoutIO {
+  fn arguments(&self) -> Vec<String> {
+    self.arguments.clone()
+  }
+
   fn println(&mut self, s: &str) {
     println!("{s}");
   }
@@ -5712,6 +5726,8 @@ pub struct StringIO {
   /// How many times `system-entropy` has been called, which is what it
   /// returns (0, 1, 2, …), keeping goldens deterministic.
   pub entropy_calls: u32,
+  /// The program's arguments (`IOManager::arguments`).
+  pub arguments: Vec<String>,
 }
 
 impl Default for StringIO {
@@ -5722,6 +5738,7 @@ impl Default for StringIO {
       frame_index: 0,
       spoofed_midi: None,
       entropy_calls: 0,
+      arguments: vec![],
     }
   }
 }
@@ -5740,6 +5757,10 @@ pub const TEST_UNIX_INSTANT: UnixInstant = UnixInstant {
 };
 
 impl IOManager for StringIO {
+  fn arguments(&self) -> Vec<String> {
+    self.arguments.clone()
+  }
+
   fn println(&mut self, s: &str) {
     self.events.push(IOEvent::Print(s.to_string()));
   }
@@ -5927,6 +5948,10 @@ impl CaptureIO {
 }
 
 impl IOManager for CaptureIO {
+  fn arguments(&self) -> Vec<String> {
+    self.inner.arguments()
+  }
+
   fn println(&mut self, s: &str) {
     self.prints.push(s.to_string());
     self.sync_trace.push(format!("print: {s}"));
@@ -9281,9 +9306,10 @@ fn run_program_with<IO: IOManager>(
   entry_point_name: Option<&str>,
   io: IO,
 ) -> Result<(IO, bool), EvalError> {
-  let body = pick_entry_point_body(&program, entry_point_name)?;
+  let entry = pick_entry_point_body(&program, entry_point_name)?;
   let mut env = EvaluationEnvironment::from_program(program, io)?;
   env.bootstrap_external_globals();
+  let body = entry.bind_arguments(&mut env);
   match eval(body, &mut env) {
     Ok(_) => Ok((env.io, false)),
     Err(EvalException::ReloadRequested) => Ok((env.io, true)),
@@ -9298,7 +9324,7 @@ fn run_program_with_audio_source<IO: IOManager>(
   #[cfg(feature = "window")] audio_source: Option<crate::audio::AudioSource>,
   external_vars: Option<Arc<ExternalVars>>,
 ) -> Result<(IO, bool), EvalError> {
-  let body = pick_entry_point_body(&program, entry_point_name)?;
+  let entry = pick_entry_point_body(&program, entry_point_name)?;
   let mut env = EvaluationEnvironment::build_inner(
     program,
     io,
@@ -9307,10 +9333,34 @@ fn run_program_with_audio_source<IO: IOManager>(
     external_vars,
   )?;
   env.bootstrap_external_globals();
+  let body = entry.bind_arguments(&mut env);
   match eval(body, &mut env) {
     Ok(_) => Ok((env.io, false)),
     Err(EvalException::ReloadRequested) => Ok((env.io, true)),
     Err(e) => Err(EvalError::from(e).described(&env.documents)),
+  }
+}
+
+/// A `@cpu` entry point's body, and its parameter when it takes the
+/// program's arguments.
+struct EntryBody {
+  parameter: Option<(Arc<str>, Type)>,
+  body: Exp<ExpTypeInfo>,
+}
+
+impl EntryBody {
+  /// The body, with its parameter (if any) bound to the program's
+  /// arguments (`IOManager::arguments`).
+  fn bind_arguments<IO: IOManager>(
+    self,
+    env: &mut EvaluationEnvironment<IO>,
+  ) -> Exp<ExpTypeInfo> {
+    if let Some((name, ty)) = self.parameter {
+      let arguments =
+        env.io.arguments().into_iter().map(Value::String).collect();
+      env.bind(name, Value::Array(arguments), ty);
+    }
+    self.body
   }
 }
 
@@ -9319,7 +9369,7 @@ fn run_program_with_audio_source<IO: IOManager>(
 fn pick_entry_point_body(
   program: &Program,
   entry_point_name: Option<&str>,
-) -> Result<Exp<ExpTypeInfo>, EvalError> {
+) -> Result<EntryBody, EvalError> {
   let mut cpu_fns = program.cpu_entry_points();
   let entry_fn = match entry_point_name {
     Some(name) => {
@@ -9341,10 +9391,19 @@ fn pick_entry_point_body(
     panic!("cpu entry point wasn't a composite function")
   };
   let f = f.read().unwrap();
-  let ExpKind::Function(_, body) = &f.expression.kind else {
+  let ExpKind::Function(parameters, body) = &f.expression.kind else {
     panic!()
   };
-  Ok(*body.clone())
+  let parameter = parameters.first().map(|(name, _)| {
+    let Type::Function(signature) = f.expression.data.unwrap_known() else {
+      panic!("cpu entry point isn't a function")
+    };
+    (name.clone(), signature.args[0].0.var_type.unwrap_known())
+  });
+  Ok(EntryBody {
+    parameter,
+    body: *body.clone(),
+  })
 }
 
 /// Which engine executes `@cpu` code. GPU orchestration (dispatch, sync
@@ -9662,8 +9721,6 @@ fn save_wav_file(
   Ok(())
 }
 
-/// Extracts a runtime `[f32]` value (`Array` of `f32` prims, or a lazily
-/// `ZeroedArray`) into a flat `Vec<f32>` for `save-wav`.
 /// A tree-walker `[u32]` value's words.
 fn u32_words_from_value(value: Value) -> Vec<u32> {
   match value {
@@ -9682,6 +9739,8 @@ fn u32_words_from_value(value: Value) -> Vec<u32> {
   }
 }
 
+/// Extracts a runtime `[f32]` value (`Array` of `f32` prims, or a lazily
+/// `ZeroedArray`) into a flat `Vec<f32>` for `save-wav`.
 fn f32_samples_from_value(value: Value) -> Vec<f32> {
   match value {
     Value::Array(elements) => elements
@@ -11568,6 +11627,8 @@ impl<IO: IOManager> VmCpuRuntime<IO> {
       &mut self.slots_dirty,
     );
     refresh_vm_midi(&mut self.program, &mut self.env, &mut self.slots_dirty);
+    let arguments = self.env.io.arguments();
+    self.program.pass_arguments(entry_index, &arguments);
     self.program.prepare_to_run_function(entry_index);
     self.execute(Activity::Entry)
   }

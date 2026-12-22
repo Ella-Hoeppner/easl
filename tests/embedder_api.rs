@@ -50,6 +50,9 @@ mod pistomp {
       Some(vars),
     );
     let _ = StdoutIO::new;
+    // The CLI gives a program its arguments.
+    let mut stdout_io = StdoutIO::new();
+    stdout_io.arguments = vec!["argument".to_string()];
   }
 
   fn externals(vars: &ExternalVars) {

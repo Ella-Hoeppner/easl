@@ -52,7 +52,8 @@ use web_sys::{HtmlCanvasElement, KeyboardEvent, PointerEvent, WheelEvent};
 /// returning a promise of it) and `workletUrl` (the audio worklet script)
 /// for programs that play audio, `startMidi`, called if the program reads
 /// MIDI, and optionally `entry`, naming the `@cpu` entry point to run (a
-/// program with only one needs none), `onPrint`, called with each line the
+/// program with only one needs none), `args`, an array of strings for an
+/// entry taking the program's arguments, `onPrint`, called with each line the
 /// program prints in place of the browser console, and `onAudioError`,
 /// called in its place with each error from the audio thread (which stop
 /// the audio but not the program).
@@ -255,6 +256,25 @@ impl ProgramControl {
   }
 }
 
+/// The page's `args`: the program's arguments, none when it gives none.
+fn host_arguments(host: &JsValue) -> Result<Vec<String>, String> {
+  let arguments = Reflect::get(host, &"args".into()).unwrap_or_default();
+  if arguments.is_undefined() || arguments.is_null() {
+    return Ok(vec![]);
+  }
+  if !Array::is_array(&arguments) {
+    return Err("`args` must be an array of strings".to_string());
+  }
+  Array::from(&arguments)
+    .iter()
+    .map(|argument| {
+      argument
+        .as_string()
+        .ok_or_else(|| "`args` must be an array of strings".to_string())
+    })
+    .collect()
+}
+
 async fn run_program(
   canvas: HtmlCanvasElement,
   program: PrecompiledProgram,
@@ -305,9 +325,13 @@ async fn run_program(
   let on_print = Reflect::get(&host, &"onPrint".into())
     .ok()
     .and_then(|on_print| on_print.dyn_into::<Function>().ok());
-  let mut runtime =
-    VmCpuRuntime::from_precompiled(program, WebIO::new(on_print), None)
-      .map_err(describe_error)?;
+  let arguments = host_arguments(&host)?;
+  let mut runtime = VmCpuRuntime::from_precompiled(
+    program,
+    WebIO::new(on_print, arguments),
+    None,
+  )
+  .map_err(describe_error)?;
   install_gpu_error_handler(&device);
   let gpu = GpuCore::new_from_parts(
     device,

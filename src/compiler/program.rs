@@ -6465,6 +6465,47 @@ impl Program {
       }
     }
   }
+  /// A `@cpu` entry takes no arguments, or one owned `[String]`: the
+  /// program's arguments (`IOManager::arguments`). Checked right after
+  /// inference, since later passes drop a function taking a reference from
+  /// the registry before `validate_entry_points` would see it.
+  pub(crate) fn validate_cpu_entry_parameters(&self, errors: &mut ErrorLog) {
+    for signature in self.abstract_functions_iter() {
+      let signature = signature.read().unwrap();
+      let FunctionImplementationKind::Composite(f) = &signature.implementation
+      else {
+        continue;
+      };
+      let f = f.read().unwrap();
+      if f.entry_point != Some(EntryPoint::Cpu) {
+        continue;
+      }
+      let Type::Function(function_type) = f.expression.data.unwrap_known()
+      else {
+        unreachable!("an entry point is a function")
+      };
+      let takes_arguments = match function_type.args.as_slice() {
+        [] => true,
+        [(arg, _)] => {
+          arg.var_type.ownership == Ownership::Owned
+            && arg.var_type.with_known(|t| {
+              matches!(
+                t,
+                Type::Array(Some(ConcreteArraySize::Unsized), element)
+                  if element.with_known(|e| *e == Type::String)
+              )
+            })
+        }
+        _ => false,
+      };
+      if !takes_arguments {
+        errors.log(CompileError::new(
+          CpuEntryHasArguments,
+          f.expression.source_trace.clone(),
+        ));
+      }
+    }
+  }
   /// Reports every integer literal outside its inferred type's range: a
   /// negative `u32` (`-1u`), or a value too big for `u32` or `i32`.
   pub(crate) fn validate_integer_literals(&self, errors: &mut ErrorLog) {
@@ -7024,13 +7065,6 @@ impl Program {
                 ));
                 errored = true;
               }
-              if !signature.args.is_empty() {
-                errors.log(CompileError::new(
-                  CpuEntryHasArguments,
-                  f.expression.source_trace.clone(),
-                ));
-                errored = true;
-              }
               if errored {
                 continue;
               }
@@ -7292,7 +7326,11 @@ impl Program {
             .arg_annotations
             .iter_mut()
             .enumerate()
-            .filter(|(i, _)| !flattened_params.contains(i))
+            // A `@cpu` entry's parameter (the program's arguments) isn't a
+            // stage input.
+            .filter(|(i, _)| {
+              entry != EntryPoint::Cpu && !flattened_params.contains(i)
+            })
             .flat_map(|(i, annotation)| {
               let arg = &signature.args[i];
               let arg_type = arg.0.var_type.unwrap_known();
@@ -7913,6 +7951,7 @@ impl Program {
       return errors;
     }
     self.validate_integer_literals(&mut errors);
+    self.validate_cpu_entry_parameters(&mut errors);
     self.validate_pure_initializers(&mut errors);
     if !errors.is_empty() {
       return errors;

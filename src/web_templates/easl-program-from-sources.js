@@ -62,7 +62,9 @@ function loadAudioRuntime() {
  *
  * `options.entry` names the `@cpu` entry point to run; a program with only
  * one needs none, and one with several rejects `finished` without it.
- * `options.onPrint`, if given, is called with each line the program prints,
+ * `options.args`, if given, is an array of strings for an entry point taking
+ * the program's arguments (`[args: [String]]`); one taking none ignores
+ * them. `options.onPrint`, if given, is called with each line the program prints,
  * in place of the browser console. `options.onAudioError`, if given, is
  * called in its place with each error from the audio thread: a runtime
  * error in audio code stops the audio, but not the program.
@@ -78,6 +80,7 @@ export function startEaslProgram(canvas, options = {}) {
       workletUrl: new URL("./easl-audio-worklet.js", import.meta.url).href,
       startMidi: listenToMidi,
       entry: options.entry,
+      args: options.args,
       onPrint: options.onPrint,
       onAudioError: options.onAudioError,
     });

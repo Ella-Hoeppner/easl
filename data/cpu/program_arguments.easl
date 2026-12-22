@@ -1,0 +1,42 @@
+;* A `@cpu` entry can take the program's arguments, as a `[String]`: the
+   CLI's after `--`, or a web page's `args`. They arrive as given (the
+   shell has already split them), and `parse` reads values out of them. An
+   entry taking no arguments ignores any it's given. *;
+
+@cpu
+(defn main [args: [String]]
+  (print args)
+  (print (array-length args))
+  (for [i (array-length args)]
+    (print (args i)))
+  (let [scale: f32 (parse (args 1u))
+        offset: vec2f (parse (args 2u))]
+    (print (* scale 2.))
+    (print (+ offset scale))))
+
+@cpu
+(defn count [args: [String]]
+  (print (array-length args)))
+
+@cpu
+(defn ignores []
+  (print "no arguments"))
+
+; A frame closure can capture them.
+@local
+(var frames: u32
+     0u)
+
+@cpu
+(defn windowed [args: [String]]
+  (spawn-window (fn []
+                  (when (== frames 1u)
+                    (print (concat "frame 1: " (args 0u)))
+                    (close-window))
+                  (+= frames 1u))))
+
+; The parameter can be `@var`, like any other.
+@cpu
+(defn extended [@var args: [String]]
+  (= args (push args "!"))
+  (print args))

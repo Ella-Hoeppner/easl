@@ -292,10 +292,15 @@ mod harness {
     ("web/entry_sequence", &["second", "first", "second"]),
   ];
 
+  /// Tests whose page passes the program `args`.
+  const ARGUMENTS: &[(&str, &[&str])] =
+    &[("web/program_arguments", &["hello world", "1.5"])];
+
   /// Tests that also run, as `<test> (from sources)`, on the runtime built
   /// with the compiler, given the program's sources.
   const ALSO_FROM_SOURCES: &[&str] = &[
     "web/print_capture",
+    "web/program_arguments",
     "web/readback",
     "web/pause_resume",
     "web/audio_shared_vars",
@@ -368,6 +373,8 @@ mod harness {
     /// The entry points its page starts the program at, in turn (see
     /// `ENTRY_CHOICES`).
     entries: Option<&'static [&'static str]>,
+    /// The `args` its page passes the program (see `ARGUMENTS`).
+    arguments: Option<&'static [&'static str]>,
   }
 
   #[derive(Clone)]
@@ -499,6 +506,10 @@ mod harness {
             .iter()
             .find(|(chosen, _)| *chosen == name)
             .map(|(_, entries)| *entries),
+          arguments: ARGUMENTS
+            .iter()
+            .find(|(given, _)| *given == name)
+            .map(|(_, arguments)| *arguments),
           name: if from_sources && !ONLY_FROM_SOURCES.contains(&&*name) {
             format!("{name} (from sources)")
           } else {
@@ -1128,6 +1139,7 @@ mod harness {
       case.script,
       case.captures_prints,
       case.entries,
+      case.arguments,
     );
     let pixel = match &case.expected {
       Expected::Screen { .. } => Some(canvas_pixel(&mut tab.session)),
@@ -1247,8 +1259,9 @@ mod harness {
   }
 
   /// Runs the page's program to completion, performing `script` meanwhile,
-  /// with an `onPrint` callback if `captures_prints`, and at each of
-  /// `entries` in turn, if given. Every page passes an
+  /// with an `onPrint` callback if `captures_prints`, at each of `entries`
+  /// in turn, if given, and with `arguments` as its `args`, if given. Every
+  /// page passes an
   /// `onAudioError` callback, which logs each error from the audio thread
   /// prefixed `onAudioError: `, so it's part of the test's output.
   fn run_program(
@@ -1256,6 +1269,7 @@ mod harness {
     script: &[Step],
     captures_prints: bool,
     entries: Option<&[&str]>,
+    arguments: Option<&[&str]>,
   ) -> Result<(), String> {
     let on_print = if captures_prints {
       "onPrint: (line) => console.log(`onPrint: ${line}`), "
@@ -1264,8 +1278,10 @@ mod harness {
     };
     let entries = entries
       .map_or(String::new(), |entries| format!("entries: {entries:?}, "));
+    let arguments = arguments
+      .map_or(String::new(), |arguments| format!("args: {arguments:?}, "));
     let expression = format!(
-      "runProgram({{ {entries}{on_print}onAudioError: (message) => \
+      "runProgram({{ {entries}{arguments}{on_print}onAudioError: (message) => \
        console.log(`onAudioError: ${{message}}`) }})"
     );
     let run = session.send(

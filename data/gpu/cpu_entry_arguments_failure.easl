@@ -1,0 +1,19 @@
+;* A `@cpu` entry takes no arguments, or one owned `[String]`: the
+   program's arguments. *;
+
+@cpu
+(defn numbers [args: [u32]]
+  (print (array-length args)))
+
+@cpu
+(defn two [a: [String]
+           b: [String]]
+  (print (array-length a)))
+
+@cpu
+(defn borrowed [@ref args: [String]]
+  (print (array-length args)))
+
+@cpu
+(defn fixed [args: [2: String]]
+  (print (args 0u)))
