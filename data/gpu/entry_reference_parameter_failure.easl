@@ -1,0 +1,42 @@
+;* A shader entry takes no parameter by reference: nothing calls it with a
+   variable for the reference to refer to. Annotated entries and functions
+   dispatched as entries alike; an audio entry takes no parameters at all,
+   and a CPU entry only an owned `[String]`. *;
+
+(var out: [4: u32])
+
+@fragment
+(defn borrowed-fragment [@ref @{location 0} color: vec4f]: @{location 0} vec4f
+  color)
+
+@compute
+(defn borrowed-compute [@ref
+                        @{builtin global-invocation-id}
+                        id: vec3u]
+  (= (out id.x) 1u))
+
+(defn unannotated [@ref
+                   @{builtin global-invocation-id}
+                   id: vec3u]
+  (= (out id.x) 2u))
+
+(defn vertex [@ref @{builtin vertex-index} i: u32]: @{builtin position} vec4f
+  (vec4f 0. 0. 0. 1.))
+
+(defn fragment []: @{location 0} vec4f
+  (vec4f 1.))
+
+(defn tone [@ref level: f32]: f32
+  level)
+
+@cpu
+(defn main []
+  (dispatch-compute-shader borrowed-compute (vec3u 4u))
+  (dispatch-compute-shader unannotated (vec3u 4u))
+  (start-audio tone)
+  (spawn-window (fn []
+                  (dispatch-render-shaders vertex fragment 3u))))
+
+@cpu
+(defn borrowed-arguments [@ref args: [String]]
+  (print (array-length args)))

@@ -162,6 +162,55 @@ fn unbound_name_dependents_failure() {
   assert_eq!(actual, expected);
 }
 
+/// A shader entry can't take a reference, whether annotated or dispatched;
+/// an audio entry takes no parameters, and a CPU entry only an owned
+/// `[String]`. Each entry is reported: a shader entry at its reference
+/// parameter, the others at their parameter lists. Compares each
+/// error's first line of source text, since the kinds alone can't show
+/// that none was skipped.
+#[test]
+fn entry_reference_parameter_failure() {
+  let path = "./data/gpu/entry_reference_parameter_failure.easl";
+  let source = fs::read_to_string(path).unwrap();
+  let Ok(Ok(Err((_, error_log)))) = compile_easl_file_to_wgsl(Path::new(path))
+  else {
+    panic!("expected compile errors")
+  };
+  let mut actual: Vec<(CompileErrorKind, String)> = error_log
+    .errors
+    .iter()
+    .map(|error| {
+      let span = error
+        .source_trace
+        .primary_position
+        .as_ref()
+        .unwrap()
+        .span
+        .clone();
+      let first_line = source[span].lines().next().unwrap().to_string();
+      (error.kind.clone(), first_line)
+    })
+    .collect();
+  actual.sort_by(|a, b| a.1.cmp(&b.1));
+  let reference = CompileErrorKind::EntryPointTakesReference;
+  let mut expected: Vec<(CompileErrorKind, String)> = vec![
+    (reference.clone(), "color".to_string()),
+    (reference.clone(), "id".to_string()),
+    (reference.clone(), "id".to_string()),
+    (reference.clone(), "i".to_string()),
+    (
+      CompileErrorKind::AudioEntryHasWrongArgumentTypes,
+      "[@ref level: f32]".to_string(),
+    ),
+    (
+      CompileErrorKind::CpuEntryHasArguments,
+      "[@ref args: [String]]".to_string(),
+    ),
+  ];
+  expected.sort_by(|a, b| a.1.cmp(&b.1));
+  assert_eq!(actual, expected);
+}
+
 macro_rules! success_test {
   ($name:ident) => {
     #[test]

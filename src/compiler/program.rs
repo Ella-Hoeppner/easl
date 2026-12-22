@@ -3747,6 +3747,10 @@ impl Program {
               FunctionImplementationKind::Composite(implementation.clone());
             monomorphized_ctx
               .add_abstract_function(Arc::new(RwLock::new(new_f)));
+          } else if implementation.read().unwrap().entry_point.is_some() {
+            // Nothing calls an entry, so no variant replaces one taking a
+            // reference: it stays, for `validate_entry_points` to reject.
+            monomorphized_ctx.add_abstract_function(f.clone());
           }
         } else {
           monomorphized_ctx.add_abstract_function(f.clone());
@@ -6606,47 +6610,6 @@ impl Program {
       }
     }
   }
-  /// A `@cpu` entry takes no arguments, or one owned `[String]`: the
-  /// program's arguments (`IOManager::arguments`). Checked right after
-  /// inference, since later passes drop a function taking a reference from
-  /// the registry before `validate_entry_points` would see it.
-  pub(crate) fn validate_cpu_entry_parameters(&self, errors: &mut ErrorLog) {
-    for signature in self.abstract_functions_iter() {
-      let signature = signature.read().unwrap();
-      let FunctionImplementationKind::Composite(f) = &signature.implementation
-      else {
-        continue;
-      };
-      let f = f.read().unwrap();
-      if f.entry_point != Some(EntryPoint::Cpu) {
-        continue;
-      }
-      let Type::Function(function_type) = f.expression.data.unwrap_known()
-      else {
-        unreachable!("an entry point is a function")
-      };
-      let takes_arguments = match function_type.args.as_slice() {
-        [] => true,
-        [(arg, _)] => {
-          arg.var_type.ownership == Ownership::Owned
-            && arg.var_type.with_known(|t| {
-              matches!(
-                t,
-                Type::Array(Some(ConcreteArraySize::Unsized), element)
-                  if element.with_known(|e| *e == Type::String)
-              )
-            })
-        }
-        _ => false,
-      };
-      if !takes_arguments {
-        errors.log(CompileError::new(
-          CpuEntryHasArguments,
-          f.expression.source_trace.clone(),
-        ));
-      }
-    }
-  }
   /// Reports every integer literal outside its inferred type's range: a
   /// negative `u32` (`-1u`), or a value too big for `u32` or `i32`.
   pub(crate) fn validate_integer_literals(&self, errors: &mut ErrorLog) {
@@ -7206,6 +7169,29 @@ impl Program {
                 ));
                 errored = true;
               }
+              // No arguments, or one owned `[String]`: the program's
+              // arguments (`IOManager::arguments`).
+              let takes_arguments = match signature.args.as_slice() {
+                [] => true,
+                [(arg, _)] => {
+                  arg.var_type.ownership == Ownership::Owned
+                    && arg.var_type.with_known(|t| {
+                      matches!(
+                        t,
+                        Type::Array(Some(ConcreteArraySize::Unsized), element)
+                          if element.with_known(|e| *e == Type::String)
+                      )
+                    })
+                }
+                _ => false,
+              };
+              if !takes_arguments {
+                errors.log(CompileError::new(
+                  CpuEntryHasArguments,
+                  f.expression.source_trace.clone(),
+                ));
+                errored = true;
+              }
               if errored {
                 continue;
               }
@@ -7237,6 +7223,24 @@ impl Program {
           // stage inputs or outputs.
           if matches!(entry, EntryPoint::Cpu | EntryPoint::Audio) {
             f.reject_io_attributes(errors);
+            continue;
+          }
+          // A stage's inputs are values: nothing calls an entry with a
+          // variable for a reference to refer to.
+          let reference_params: Vec<usize> = signature
+            .args
+            .iter()
+            .enumerate()
+            .filter(|(_, (arg, _))| arg.var_type.ownership != Ownership::Owned)
+            .map(|(i, _)| i)
+            .collect();
+          if !reference_params.is_empty() {
+            for i in reference_params {
+              errors.log(CompileError::new(
+                EntryPointTakesReference,
+                f.arg_names[i].1.clone(),
+              ));
+            }
             continue;
           }
 
@@ -8084,7 +8088,6 @@ impl Program {
       return errors;
     }
     self.validate_integer_literals(&mut errors);
-    self.validate_cpu_entry_parameters(&mut errors);
     self.validate_pure_initializers(&mut errors);
     if !errors.is_empty() {
       return errors;

@@ -578,6 +578,11 @@ pub enum CompileErrorKind {
      program's command-line arguments"
   )]
   CpuEntryHasArguments,
+  #[error(
+    "An entry point can't take a parameter by reference: nothing calls it \
+     with a variable for the reference to refer to"
+  )]
+  EntryPointTakesReference,
   #[error("Duplicate {0} builtin attribute \"{1}\"")]
   DuplicateBuiltinAttribute(InputOrOutput, String),
   #[error("Builtin value \"{0}\" isn't a valid {2} for stage \"{1}\"")]
