@@ -399,8 +399,17 @@ impl Block {
       }
       Typed(term, None) => Typed(Box::new(term.refine(indent, trailing)), None),
       Typed(term, Some(ty)) => {
-        // The term is followed by ": ty" on its last line, so it must break
-        // for that whole suffix, not just for itself.
+        // A term that fits as it is, followed by `:`, keeps its layout and
+        // the type goes below it: breaking the term (a `defn`'s parameters,
+        // say) to make room for the type beside it reads worse.
+        if indent + term.effective_width(1) <= MAX_WIDTH {
+          return TypedVertical(
+            Box::new(term.refine(indent, 1)),
+            Box::new(ty.refine(indent + 1, trailing)),
+          );
+        }
+        // Otherwise the term is followed by ": ty" on its last line, so it
+        // must break for that whole suffix, not just for itself.
         let term = term.refine(indent, 2 + ty.width() + trailing);
         let offset = term.last_line_width();
         // Keep the type on the term's line when it fits there as a single
@@ -410,7 +419,7 @@ impl Block {
         {
           Typed(
             Box::new(term),
-            Some(Box::new(ty.refine(offset + 2, trailing))),
+            Some(Box::new(ty.refine(indent + offset + 2, trailing))),
           )
         } else {
           TypedVertical(
@@ -543,7 +552,7 @@ impl Block {
         term.print(indentation)
           + ": "
           + &ty
-            .map(|ty| ty.print(offset + 2))
+            .map(|ty| ty.print(indentation + offset + 2))
             .unwrap_or_else(|| String::new())
       }
       TypedVertical(term, ty) => {

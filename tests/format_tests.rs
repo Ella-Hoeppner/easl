@@ -78,15 +78,46 @@ fn long_named_call_puts_arguments_below() {
 fn long_annotation_drops_type_below() {
   // A `:` annotation whose type would overflow the line puts the type on the
   // next line, one column past the annotated term, instead of exceeding the
-  // width limit.
+  // width limit. When the term fits whole (a `defn`'s parameters), the type
+  // goes below it rather than the term breaking to make room.
   let source = "(defn sequential-phase-mod [fundamental: (Fn [] f32)
                               stages-generator: (Fn [] [PhaseModStage])]: (Fn [] f32)
                  x)";
-  let out = fmt(source);
-  assert!(
-    out.contains("stages-generator:\n"),
-    "an overflowing type annotation should drop its type below:\n{out}"
-  );
+  assert_eq!(fmt(source), "(defn sequential-phase-mod [fundamental: (Fn [] f32)
+                            stages-generator: (Fn [] [PhaseModStage])]:
+                            (Fn [] f32)
+  x)
+");
+  assert_idempotent(source);
+  assert_within_width(source);
+}
+
+#[test]
+fn return_type_drops_below_before_parameters_break() {
+  // A parameter's type stays beside its name: the return type, whose
+  // parameters fit on the line, goes below them instead.
+  let source = "(defn squircle-button-pixel [normalized-size: vec2f]: (Fn [vec2f vec2f bool bool] vec3f)
+  x)";
+  assert_eq!(fmt(source), "(defn squircle-button-pixel [normalized-size: vec2f]:
+                             (Fn [vec2f vec2f bool bool] vec3f)
+  x)
+");
+  assert_idempotent(source);
+}
+
+#[test]
+fn multi_line_type_lines_up_beside_its_term() {
+  // A type that breaks across lines beside its term continues at its own
+  // column, not the term's.
+  let source = "(defn sequential-phase-mod [stages-generator: (Fn [PhaseModStage PhaseModStage PhaseModStage] [PhaseModStage])]: f32
+  x)";
+  assert_eq!(fmt(source), "(defn sequential-phase-mod [stages-generator: (Fn [PhaseModStage
+                                                   PhaseModStage
+                                                   PhaseModStage]
+                                                  [PhaseModStage])]: f32
+  x)
+");
+  assert_idempotent(source);
   assert_within_width(source);
 }
 
