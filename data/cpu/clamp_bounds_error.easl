@@ -1,0 +1,10 @@
+; `clamp` whose lower bound is above its upper one is a runtime error on
+; the CPU (here the value and the bounds are swapped), reported at the
+; call, with the calls that led to it.
+(defn slider-value [y: f32]: f32
+  (clamp 0. 1. y))
+
+@cpu
+(defn main []
+  (print (slider-value 1.))
+  (print (slider-value 0.25)))

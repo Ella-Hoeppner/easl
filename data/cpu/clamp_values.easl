@@ -1,0 +1,17 @@
+; `clamp` is `min(max(x, low), high)`, on scalars of every type and on
+; vectors component-wise. A NaN bound follows `min` and `max`.
+@cpu
+(defn main []
+  (let [nan (/ 0. 0.)]
+    (print (clamp 2. 0. 1.))
+    (print (clamp -2. 0. 1.))
+    (print (clamp 0.5 0. 1.))
+    (print (clamp 0.5 0.5 0.5))
+    (print (clamp 7i -3i 3i))
+    (print (clamp 1u 2u 9u))
+    (print (clamp (vec3f -1. 0.5 2.)
+                  (vec3f 0.)
+                  (vec3f 1.)))
+    (print (clamp 0.5 nan 1.))
+    (print (clamp 2. 0. nan))
+    (print (clamp nan 0. 1.))))

@@ -586,6 +586,10 @@ impl Instruction {
   fn second_operand(&self, stack: &[u32]) -> u32 {
     unsafe { *stack.get_unchecked(self.arg_positions[1] as usize) }
   }
+  /// The word at the third operand's position.
+  fn third_operand(&self, stack: &[u32]) -> u32 {
+    unsafe { *stack.get_unchecked(self.arg_positions[2] as usize) }
+  }
   fn u32_binary(&self, stack: &mut [u32], f: impl Fn(u32, u32) -> u32) {
     unsafe {
       *stack.get_unchecked_mut(self.return_position as usize) = f(
@@ -1408,6 +1412,38 @@ pub enum Trap {
   /// `(unix-time)` or `(precise-unix-time)` with no clock to read, or one
   /// outside what a `u32` of seconds since 1970 holds.
   Clock,
+  /// `clamp` with its lower bound above its upper one. (A shader's gives
+  /// what WGSL allows.)
+  ClampBounds(ClampBounds),
+}
+
+/// The bounds of a `clamp` whose lower bound is above its upper one, as
+/// the scalars they are (a float's bits, so `Trap` stays `Eq`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClampBounds {
+  F32 { low: u32, high: u32 },
+  I32 { low: i32, high: i32 },
+  U32 { low: u32, high: u32 },
+}
+
+impl ClampBounds {
+  /// The bounds as easl writes them (`1.`, `-2`, `3u`).
+  fn written(&self) -> (String, String) {
+    let float = |bits: u32| {
+      let f = f32::from_bits(bits);
+      let s = f.to_string();
+      if s.contains('.') || !f.is_finite() {
+        s
+      } else {
+        format!("{s}.")
+      }
+    };
+    match *self {
+      ClampBounds::F32 { low, high } => (float(low), float(high)),
+      ClampBounds::I32 { low, high } => (low.to_string(), high.to_string()),
+      ClampBounds::U32 { low, high } => (format!("{low}u"), format!("{high}u")),
+    }
+  }
 }
 
 impl std::fmt::Display for Trap {
@@ -1454,6 +1490,14 @@ impl std::fmt::Display for Trap {
         "couldn't read the clock: there's none here, or it's set before \
          1970 or past 2106 (the most a u32 of seconds holds)"
       ),
+      Trap::ClampBounds(bounds) => {
+        let (low, high) = bounds.written();
+        write!(
+          f,
+          "`clamp`'s lower bound ({low}) is above its upper bound ({high}); \
+           it takes the value first, then the bounds"
+        )
+      }
     }
   }
 }
@@ -3116,14 +3160,37 @@ impl BytecodeProgram {
         Op::Mix => {
           instruction.f32_ternary(stack, |a, b, t| a * (1.0 - t) + b * t)
         }
+        // `min(max(x, low), high)`, as WGSL defines it, so NaN bounds
+        // follow `min` and `max`; reversed bounds are a trap.
         Op::ClampF32 => {
-          instruction.f32_ternary(stack, |x, lo, hi| x.clamp(lo, hi))
+          let (low, high) = (
+            instruction.second_operand(stack),
+            instruction.third_operand(stack),
+          );
+          if f32::from_bits(low) > f32::from_bits(high) {
+            trap!(Trap::ClampBounds(ClampBounds::F32 { low, high }));
+          }
+          instruction.f32_ternary(stack, |x, lo, hi| x.max(lo).min(hi))
         }
         Op::ClampI32 => {
-          instruction.i32_ternary(stack, |x, lo, hi| x.clamp(lo, hi))
+          let (low, high) = (
+            instruction.second_operand(stack) as i32,
+            instruction.third_operand(stack) as i32,
+          );
+          if low > high {
+            trap!(Trap::ClampBounds(ClampBounds::I32 { low, high }));
+          }
+          instruction.i32_ternary(stack, |x, lo, hi| x.max(lo).min(hi))
         }
         Op::ClampU32 => {
-          instruction.u32_ternary(stack, |x, lo, hi| x.clamp(lo, hi))
+          let (low, high) = (
+            instruction.second_operand(stack),
+            instruction.third_operand(stack),
+          );
+          if low > high {
+            trap!(Trap::ClampBounds(ClampBounds::U32 { low, high }));
+          }
+          instruction.u32_ternary(stack, |x, lo, hi| x.max(lo).min(hi))
         }
 
         // --- Conversions ---

@@ -1,0 +1,10 @@
+`clamp`'s lower bound (1.) is above its upper bound (0.25); it takes the value first, then the bounds
+data/cpu/clamp_bounds_error.easl
+4 | (defn slider-value [y: f32]: f32
+5 |   (clamp 0. 1. y))
+      ^^^^^^^^^^^^^^^
+called from:
+data/cpu/clamp_bounds_error.easl
+9  |   (print (slider-value 1.))
+10 |   (print (slider-value 0.25)))
+              ^^^^^^^^^^^^^^^^^^^

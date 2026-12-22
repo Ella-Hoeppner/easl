@@ -60,10 +60,10 @@ use crate::value_text::{
 };
 use crate::video::VideoRegistry;
 use crate::vm::bytecode::{
-  BytecodeProgram, DynMemory, HeapCell, SharedAtomic, Trap, UnixInstant,
-  ValueLayout, alloc_heap_cell, heap_index, heap_string_words, pack_2x16_float,
-  release_heap_id, string_to_words, system_unix_time, unpack_2x16_float,
-  words_to_string,
+  BytecodeProgram, ClampBounds, DynMemory, HeapCell, SharedAtomic, Trap,
+  UnixInstant, ValueLayout, alloc_heap_cell, heap_index, heap_string_words,
+  pack_2x16_float, release_heap_id, string_to_words, system_unix_time,
+  unpack_2x16_float, words_to_string,
 };
 use crate::vm::compile::{involves_heap_values, vm_stack_size};
 use crate::vm::shared_sync::{release_flat_value_ids, words_from_wire};
@@ -830,6 +830,39 @@ fn integer_division_by_zero(f_name: &str, divisor: &Value) -> Option<Trap> {
     value => is_integer_zero(value),
   };
   zero.then_some(trap)
+}
+
+/// The trap for a `clamp` whose lower bound is above its upper one, in the
+/// first component that is (`x`, `y`, `z`, `w`, as the VM checks them).
+fn clamp_bounds_trap(low: &Value, high: &Value) -> Option<Trap> {
+  let scalar = |low: &Value, high: &Value| match (low, high) {
+    (Value::Prim(Primitive::F32(low)), Value::Prim(Primitive::F32(high))) => {
+      (low > high).then(|| ClampBounds::F32 {
+        low: low.to_bits(),
+        high: high.to_bits(),
+      })
+    }
+    (Value::Prim(Primitive::I32(low)), Value::Prim(Primitive::I32(high))) => {
+      (low > high).then_some(ClampBounds::I32 {
+        low: *low,
+        high: *high,
+      })
+    }
+    (Value::Prim(Primitive::U32(low)), Value::Prim(Primitive::U32(high))) => {
+      (low > high).then_some(ClampBounds::U32 {
+        low: *low,
+        high: *high,
+      })
+    }
+    _ => None,
+  };
+  let bounds = match (low, high) {
+    (Value::Struct(lows), Value::Struct(highs)) => ["x", "y", "z", "w"]
+      .into_iter()
+      .find_map(|c| scalar(lows.get(c)?, highs.get(c)?)),
+    _ => scalar(low, high),
+  };
+  bounds.map(Trap::ClampBounds)
 }
 
 fn primitive_arithmetic(
@@ -2095,26 +2128,32 @@ fn apply_builtin_fn<IO: IOManager>(
         }
       },
     )),
-    "clamp" => Ok(Value::multi_map_primitive_or_vec_components(
-      &args.into_iter().map(|(v, _)| v).collect(),
-      |mut values| {
-        let max = values.remove(2);
-        let min = values.remove(1);
-        let x = values.remove(0);
-        match (x, min, max) {
-          (Primitive::F32(x), Primitive::F32(min), Primitive::F32(max)) => {
-            Primitive::F32(x.min(max).max(min))
+    "clamp" => {
+      if let Some(trap) = clamp_bounds_trap(&args[1].0, &args[2].0) {
+        return Err(trap.into());
+      }
+      Ok(Value::multi_map_primitive_or_vec_components(
+        &args.into_iter().map(|(v, _)| v).collect(),
+        |mut values| {
+          let max = values.remove(2);
+          let min = values.remove(1);
+          let x = values.remove(0);
+          // `min(max(x, low), high)`, as WGSL defines it (and the VM does).
+          match (x, min, max) {
+            (Primitive::F32(x), Primitive::F32(min), Primitive::F32(max)) => {
+              Primitive::F32(x.max(min).min(max))
+            }
+            (Primitive::I32(x), Primitive::I32(min), Primitive::I32(max)) => {
+              Primitive::I32(x.max(min).min(max))
+            }
+            (Primitive::U32(x), Primitive::U32(min), Primitive::U32(max)) => {
+              Primitive::U32(x.max(min).min(max))
+            }
+            _ => panic!(),
           }
-          (Primitive::I32(x), Primitive::I32(min), Primitive::I32(max)) => {
-            Primitive::I32(x.min(max).max(min))
-          }
-          (Primitive::U32(x), Primitive::U32(min), Primitive::U32(max)) => {
-            Primitive::U32(x.min(max).max(min))
-          }
-          _ => panic!(),
-        }
-      },
-    )),
+        },
+      ))
+    }
     "smoothstep" => Ok(Value::multi_map_primitive_or_vec_components(
       &args.into_iter().map(|(v, _)| v).collect(),
       |mut values| {
