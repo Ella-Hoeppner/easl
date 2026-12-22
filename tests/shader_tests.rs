@@ -211,6 +211,30 @@ fn entry_reference_parameter_failure() {
   assert_eq!(actual, expected);
 }
 
+/// A `let` binding's annotation must agree with an array literal's size,
+/// runtime-sized or fixed; each mismatch names both types as written.
+#[test]
+fn let_array_size_annotation_failure() {
+  let errors = compile_shader("let_array_size_annotation_failure").unwrap_err();
+  let mut described: Vec<(String, String)> = errors
+    .iter()
+    .map(|error| match error {
+      CompileErrorKind::IncompatibleTypes(expected, found) => {
+        (expected.to_string(), found.to_string())
+      }
+      other => panic!("unexpected error: {other:?}"),
+    })
+    .collect();
+  described.sort();
+  assert_eq!(
+    described,
+    vec![
+      ("[3: u32]".to_string(), "[2: ?]".to_string()),
+      ("[u32]".to_string(), "[2: ?]".to_string()),
+    ]
+  );
+}
+
 macro_rules! success_test {
   ($name:ident) => {
     #[test]

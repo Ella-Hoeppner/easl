@@ -4875,7 +4875,16 @@ impl TypedExp {
         changed
       }
       ArrayLiteral(children) => {
-        let mut anything_changed = false;
+        // The literal's size is its element count, whatever an annotation on
+        // its binding put in its type.
+        let mut anything_changed = self.data.constrain(
+          &TypeState::Known(Type::Array(
+            Some(ConcreteArraySize::Literal(children.len() as u32)),
+            Box::new(TypeState::Unknown.into()),
+          )),
+          &self.source_trace,
+          errors,
+        );
         for child in children.iter_mut() {
           self.data.as_known_mut(|array_type| {
             if let Type::Array(_, inner_type) = array_type {

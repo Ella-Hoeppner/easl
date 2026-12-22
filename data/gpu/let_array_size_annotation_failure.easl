@@ -1,0 +1,11 @@
+;* A `let` binding's annotation must agree with an array literal's size: a
+   runtime-sized `[u32]` takes `~[...]`, and `[3: u32]` takes three
+   elements. *;
+
+(defn runtime-sized []: u32
+  (let [xs: [u32] [1u 2u]]
+    (xs 1u)))
+
+(defn too-few []: u32
+  (let [xs: [3: u32] [1u 2u]]
+    (xs 1u)))

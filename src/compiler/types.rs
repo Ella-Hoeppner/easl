@@ -4794,13 +4794,12 @@ impl Display for TypeDescription {
         Self::String => "String".to_string(),
         Self::Struct(name) => name.clone(),
         Self::Enum(name) => name.clone(),
-        Self::Array(size, inner_type) => {
-          if let Some(size) = size {
-            format!("[{}: {}]", size, inner_type.to_string())
-          } else {
+        Self::Array(size, inner_type) => match size {
+          Some(ConcreteArraySizeDescription::Unsized) | None => {
             format!("[{}]", inner_type.to_string())
           }
-        }
+          Some(size) => format!("[{}: {}]", size, inner_type.to_string()),
+        },
         Self::Function {
           arg_types,
           return_type,
