@@ -2216,7 +2216,9 @@ pub struct BytecodeProgram {
   /// The audio devices' rates, which `(input-sample-rate)` and
   /// `(output-sample-rate)` read in audio code. Set by the driver before
   /// every batch; zero outside the audio thread.
+  #[cfg(feature = "window")]
   pub(crate) audio_input_rate: f32,
+  #[cfg(feature = "window")]
   pub(crate) audio_output_rate: f32,
   /// The audio input the `AudioInput*` ops read: the audio driver's batch
   /// of captured frames, and the current sample's frame. Empty outside the
@@ -2294,7 +2296,9 @@ impl BytecodeProgram {
       deferred_owners: vec![0; usize::from(code.deferred_owner_count)],
       audio_samples: 0,
       audio_rate: 0.,
+      #[cfg(feature = "window")]
       audio_input_rate: 0.,
+      #[cfg(feature = "window")]
       audio_output_rate: 0.,
       audio_input: AudioInput::default(),
       trap_site: vec![],
@@ -2459,8 +2463,10 @@ impl BytecodeProgram {
       deferred_owners,
       audio_samples,
       audio_rate,
-      audio_input_rate: _,
-      audio_output_rate: _,
+      #[cfg(feature = "window")]
+        audio_input_rate: _,
+      #[cfg(feature = "window")]
+        audio_output_rate: _,
       audio_input,
       trap_site,
     } = self;
