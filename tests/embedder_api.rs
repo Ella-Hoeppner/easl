@@ -8,7 +8,10 @@ use std::path::Path;
 
 use easl::{
   CompilerTarget,
-  audio::{AudioInputFrames, AudioRestart, AudioSource, VmAudioDriver},
+  audio::{
+    AudioInputFrames, AudioRestart, AudioSource, OutputConversion,
+    VmAudioDriver,
+  },
   compiler::{error::ErrorLog, program::Program, types::Type},
   external::ExternalVars,
   interpreter::{
@@ -90,6 +93,10 @@ mod pistomp {
     let _ = AudioRestart::new;
     let _ = AudioRestart::driver;
     let _ = std::mem::size_of::<AudioSource>();
+    // easl-studio plays a program at a rate the device can't run at
+    // through this, a device batch at a time.
+    let mut conversion = OutputConversion::default();
+    conversion.run_batch(driver, &mut [0.; 128], 2, 48000., Some(44100.));
   }
 
   fn errors(error: EvalError, userspace: UserspaceEvalError) {

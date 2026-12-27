@@ -1402,9 +1402,12 @@ pub fn start_audio_thread_vm(
 
 /// Runs a driver's batches for an output device, converting from the rate
 /// the program runs at when the device runs at another, with the buffers
-/// that takes (reused, so steady-state batches allocate nothing).
+/// that takes (reused, so steady-state batches allocate nothing). Hosts
+/// running a `VmAudioDriver` on their own stream use one per driver, in
+/// place of calling `run_batch` directly, to play a program at a rate the
+/// device can't run at.
 #[derive(Default)]
-struct OutputConversion {
+pub struct OutputConversion {
   /// The rates it converts between, and the converter.
   resampler: Option<((f32, f32), Resampler)>,
   /// The program's samples for the current batch.
@@ -1416,8 +1419,9 @@ struct OutputConversion {
 impl OutputConversion {
   /// Fills `output` (interleaved, `channels` samples a frame, each frame
   /// one sample on every channel) at the device's `rate` from samples the
-  /// driver computes at `program_rate` (the device's, when `None`).
-  fn run_batch(
+  /// driver computes at `program_rate` (the device's, when `None`), and
+  /// tells the driver the device's rate, which `(output-sample-rate)` reads.
+  pub fn run_batch(
     &mut self,
     driver: &mut VmAudioDriver,
     output: &mut [f32],
