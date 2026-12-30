@@ -189,6 +189,11 @@ pub struct TopLevelVar {
   /// here uses it. An unannotated `var` is only a binding when a shader uses
   /// it.
   pub(crate) declared_binding: bool,
+  /// Whether its declared type holds function values, recorded right after
+  /// inference, before they're lowered to representations specific to this
+  /// compile: a reload doesn't carry such a var over (see
+  /// `compiler::state`).
+  pub(crate) holds_function_values: bool,
 }
 
 impl TopLevelVar {
@@ -381,6 +386,7 @@ impl TopLevelVar {
                     external,
                     directly_user_written: true,
                     declared_binding,
+                    holds_function_values: false,
                     kind: TopLevelVariableKind::Var {
                       address_space,
                       group_and_binding,
@@ -425,6 +431,7 @@ impl TopLevelVar {
                         external: false,
                         directly_user_written: true,
                         declared_binding: false,
+                        holds_function_values: false,
                         kind: if var_kind_name == "override" {
                           TopLevelVariableKind::Override
                         } else {

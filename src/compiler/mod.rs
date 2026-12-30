@@ -19,6 +19,7 @@ pub mod modules;
 pub mod program;
 pub mod render_interfaces;
 pub(crate) mod serialized_type;
+pub(crate) mod state;
 pub(crate) mod storage_views;
 pub(crate) mod structs;
 pub mod types;

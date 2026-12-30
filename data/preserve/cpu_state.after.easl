@@ -1,0 +1,34 @@
+; After the edit: the globals start where they were, so the setup sees
+; `initialized` and skips resetting `total`; `count`, a local, starts over;
+; `mode`'s type changed, so it starts over; `added` is new.
+(var total: u32)
+
+(var history: [u32])
+
+(var mode: f32)
+
+(var initialized: bool)
+
+(var smooth: Sampler)
+
+@local
+(var added: u32
+     5u)
+
+@cpu
+(defn main []
+  (print initialized)
+  (when (not initialized)
+    (= total 100u)
+    (= initialized true))
+  (let [@var count 0u]
+    (spawn-window (fn []
+                    (+= count 1u)
+                    (+= total 2u)
+                    (= history (push history total))
+                    (print count)
+                    (print total)
+                    (print history)
+                    (print mode)
+                    (print added)
+                    (print smooth)))))

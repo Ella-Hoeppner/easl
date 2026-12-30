@@ -1,0 +1,22 @@
+; After the edit, which prints both: they carry on from where the GPU left
+; them.
+(var steps: u32)
+
+@local
+(var particles: [2: f32])
+
+(defn advance []
+  (+= steps 1u))
+
+(defn push-particles [@var @ref ps: [2: f32]]
+  (dispatch-compute-shader
+    (fn [] (+= (ps 0u) 1.))
+    (vec3u 1u)))
+
+@cpu
+(defn main []
+  (spawn-window (fn []
+                  (dispatch-compute-shader advance (vec3u 1u))
+                  (push-particles particles)
+                  (print steps)
+                  (print particles))))

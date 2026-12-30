@@ -1,0 +1,22 @@
+; Before an edit: `steps`, which only a shader touches, and `particles`,
+; which a dispatched closure writes through a reference (on the VM, its
+; copy-back waits on the GPU until something on the CPU touches it).
+; Nothing reads either on the CPU here.
+(var steps: u32)
+
+@local
+(var particles: [2: f32])
+
+(defn advance []
+  (+= steps 1u))
+
+(defn push-particles [@var @ref ps: [2: f32]]
+  (dispatch-compute-shader
+    (fn [] (+= (ps 0u) 1.))
+    (vec3u 1u)))
+
+@cpu
+(defn main []
+  (spawn-window (fn []
+                  (dispatch-compute-shader advance (vec3u 1u))
+                  (push-particles particles))))

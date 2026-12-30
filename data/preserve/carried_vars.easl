@@ -1,0 +1,43 @@
+; Which vars a reload carries over: every user `var`, of any address space,
+; in a `mod` too, but those holding function values (whose representation
+; is specific to a compile) and textures (not yet); never a `def`.
+(var counter: u32)
+
+(var samples: [f32])
+
+@local
+(var scratch: f32
+     0.)
+
+(var smooth: Sampler)
+
+(var wave: (Fn [] f32))
+
+(struct Voice
+  osc: (Fn [] f32)
+  level: f32)
+
+(var voice: Voice)
+
+(var picture: (Texture2D f32))
+
+(def limit: u32
+     4u)
+
+(mod inner
+     (var nested: u32))
+
+(defn two []: f32
+  2.)
+
+@cpu
+(defn main []
+  (= wave two)
+  (= voice (Voice two 1.))
+  (= inner/nested limit)
+  (print [counter
+          (array-length samples)
+          inner/nested])
+  (print scratch)
+  (print (wave))
+  (print (.level voice)))

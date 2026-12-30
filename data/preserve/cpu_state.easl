@@ -1,0 +1,27 @@
+; Before an edit: the setup runs once, guarded by `initialized`; the window
+; updates globals each frame, and counts its frames in a local.
+(var total: u32)
+
+(var history: [u32])
+
+(var mode: u32)
+
+(var initialized: bool)
+
+(var smooth: Sampler)
+
+@cpu
+(defn main []
+  (when (not initialized)
+    (= total 0u)
+    (= smooth
+       (Sampler FilterMode/Linear
+                AddressMode/Repeat))
+    (= initialized true))
+  (let [@var count 0u]
+    (spawn-window (fn []
+                    (+= count 1u)
+                    (+= total 2u)
+                    (= history (push history total))
+                    (= mode 7u)
+                    (print count)))))

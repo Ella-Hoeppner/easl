@@ -52,10 +52,24 @@ use crate::{
 /// rewritten to internal names.
 pub(crate) struct ResolvedModules {
   pub trees: Vec<EaslTree>,
+  /// Every definition's form (see `DefinitionForm`).
+  pub(crate) definition_forms: Vec<DefinitionForm>,
   /// Each overload group's name and the names of the function registry
   /// buckets it draws candidates from.
   pub(crate) overload_groups: HashMap<Arc<str>, Vec<Arc<str>>>,
   pub main_file_index: MainFileIndex,
+}
+
+/// Where a top-level definition is written, independently of the internal
+/// name it was given: its file, and its path within that file as written
+/// (`x`, or `inner/x` inside `(mod inner …)`). What a state-preserving
+/// reload keys a variable by (`compiler::state`), so the same definition
+/// has the same key whichever program compiles it.
+#[derive(Clone, Debug)]
+pub(crate) struct DefinitionForm {
+  pub(crate) file: usize,
+  pub(crate) path: Arc<str>,
+  pub(crate) internal: Arc<str>,
 }
 
 /// What the main file can refer to, and what its names refer to — for
@@ -265,6 +279,7 @@ struct Resolver<'a> {
   /// `claim_internal_name`.
   internal_names: HashMap<Arc<str>, Arc<str>>,
   compiled_internal_names: HashSet<String>,
+  definition_forms: Vec<DefinitionForm>,
   errors: &'a mut ErrorLog,
 }
 
@@ -479,6 +494,7 @@ pub(crate) fn resolve_modules(
       .iter()
       .map(|name| name.to_string())
       .collect(),
+    definition_forms: vec![],
     errors,
   };
   for (file, prefix) in file_prefixes.into_iter().enumerate() {
@@ -519,6 +535,7 @@ pub(crate) fn resolve_modules(
   let main_file_index = resolver.main_file_index(names, written_names);
   ResolvedModules {
     trees: output,
+    definition_forms: resolver.definition_forms,
     main_file_index,
     overload_groups: resolver
       .groups
@@ -540,6 +557,19 @@ impl<'a> Resolver<'a> {
   /// `my_fn`). A later one then gets an extra segment before its name
   /// (`distinct1/my_fn`), which `display_name` leaves out. Overloads share a
   /// natural internal name, so they share the name given to it.
+  /// Module `id`'s prefix within its file: its `mod`s' names (`inner/`),
+  /// without the file's own prefix.
+  fn file_relative_prefix(&self, id: ModuleId) -> String {
+    let mut root = id;
+    while let Some(parent) = self.modules[root].parent {
+      root = parent;
+    }
+    self.modules[id]
+      .prefix
+      .strip_prefix(&self.modules[root].prefix)
+      .unwrap_or(&self.modules[id].prefix)
+      .to_string()
+  }
   fn claim_internal_name(
     &mut self,
     prefix: &str,
@@ -725,6 +755,11 @@ impl<'a> Resolver<'a> {
             };
             let internal =
               self.claim_internal_name(&definition_prefix, &name, suffix);
+            self.definition_forms.push(DefinitionForm {
+              file: self.modules[id].file,
+              path: format!("{}{name}", self.file_relative_prefix(id)).into(),
+              internal: internal.clone(),
+            });
             if matches!(keyword, "struct" | "enum")
               && self.builtin_types.contains(&name)
             {

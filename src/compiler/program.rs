@@ -84,7 +84,7 @@ use super::{
   expression::TypedExp,
   functions::FunctionImplementationKind,
   macros::{Macro, macroexpand},
-  modules::{MainFileIndex, display_name, resolve_modules},
+  modules::{DefinitionForm, MainFileIndex, display_name, resolve_modules},
   storage_views::{StorageReadViews, ViewFunctions},
   structs::AbstractStruct,
   vars::TopLevelVar,
@@ -569,6 +569,8 @@ pub struct Program {
   /// The documents the program was built from, which runtime errors are
   /// described against (empty for a program built without them).
   pub documents: Arc<EaslMultiDocument>,
+  /// Where each user definition is written (see `DefinitionForm`).
+  pub(crate) definition_forms: Arc<Vec<DefinitionForm>>,
 }
 
 impl Clone for Program {
@@ -588,6 +590,7 @@ impl Clone for Program {
       main_file_index: self.main_file_index.clone(),
       storage_read_views: self.storage_read_views.clone(),
       documents: self.documents.clone(),
+      definition_forms: self.definition_forms.clone(),
     }
   }
 }
@@ -615,6 +618,7 @@ impl Program {
       main_file_index: MainFileIndex::default(),
       storage_read_views: StorageReadViews::default(),
       documents: Arc::new(EaslMultiDocument::empty()),
+      definition_forms: Arc::new(vec![]),
     }
   }
   pub(crate) fn add_top_level_var(&mut self, var: TopLevelVar) {
@@ -1149,6 +1153,7 @@ impl Program {
     program.overload_groups = resolved.overload_groups;
     program.main_file_index = resolved.main_file_index;
     program.documents = Arc::new(documents.clone());
+    program.definition_forms = Arc::new(resolved.definition_forms);
     match UntypedType::sort_by_references(&untyped_types) {
       Ok(sorted_untyped_types) => {
         for name in macros.iter().flat_map(|m| m.reserved_names.iter().cloned())
@@ -1831,6 +1836,7 @@ impl Program {
       monomorphized_ctx.lifted_gpu_captures = old_ctx.lifted_gpu_captures;
       monomorphized_ctx.split_globals = old_ctx.split_globals;
       monomorphized_ctx.documents = old_ctx.documents;
+      monomorphized_ctx.definition_forms = old_ctx.definition_forms;
       monomorphized_ctx
     });
   }
@@ -3124,6 +3130,7 @@ impl Program {
             external: false,
             directly_user_written: false,
             declared_binding: false,
+            holds_function_values: false,
           });
         }
         exp.kind = ExpKind::Name(var_name.into());
@@ -3160,6 +3167,7 @@ impl Program {
             external: false,
             directly_user_written: false,
             declared_binding: false,
+            holds_function_values: false,
           });
         }
         // The call becomes an ordinary array lookup on the global —
@@ -3484,6 +3492,7 @@ impl Program {
                 external: false,
                 directly_user_written: false,
                 declared_binding: false,
+                holds_function_values: false,
               });
               binding_name
             })
@@ -3763,6 +3772,7 @@ impl Program {
         monomorphized_ctx.lifted_gpu_captures = old_ctx.lifted_gpu_captures;
         monomorphized_ctx.split_globals = old_ctx.split_globals;
         monomorphized_ctx.documents = old_ctx.documents;
+        monomorphized_ctx.definition_forms = old_ctx.definition_forms;
         monomorphized_ctx
       });
       if !changed {
@@ -3922,6 +3932,7 @@ impl Program {
         external: false,
         directly_user_written: false,
         declared_binding: false,
+        holds_function_values: false,
       })
     }
   }
@@ -4065,6 +4076,7 @@ impl Program {
         external: false,
         directly_user_written: false,
         declared_binding: false,
+        holds_function_values: false,
       });
     }
   }
@@ -5336,6 +5348,7 @@ impl Program {
       inlined_ctx.lifted_gpu_captures = old_ctx.lifted_gpu_captures;
       inlined_ctx.split_globals = old_ctx.split_globals;
       inlined_ctx.documents = old_ctx.documents;
+      inlined_ctx.definition_forms = old_ctx.definition_forms;
       inlined_ctx
     });
     changed
@@ -8060,6 +8073,9 @@ impl Program {
     }
     self.resolve_overload_groups();
     self.rewrite_aliased_builtin_calls();
+    for var in self.top_level_vars.iter_mut() {
+      var.holds_function_values = var.var_type.involves_function();
+    }
     self.box_function_values(&mut errors);
     if !errors.is_empty() {
       return errors;

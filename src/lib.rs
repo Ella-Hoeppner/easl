@@ -13,6 +13,7 @@ pub mod midi;
 pub(crate) mod midi_out;
 pub mod parse;
 pub mod precompiled;
+pub mod preserve;
 pub mod render_settings;
 #[cfg(feature = "window")]
 pub(crate) mod resample;

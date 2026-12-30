@@ -20,6 +20,7 @@ use crate::compiler::effects::{
 };
 use crate::compiler::entry::EntryPoint;
 use crate::compiler::modules::display_name;
+use crate::compiler::state::StateManifest;
 use crate::compiler::util::compile_word;
 use crate::compiler::vertex_inputs::{
   DrawPositions, VertexInputLayout, is_draw_array,
@@ -51,6 +52,7 @@ use crate::literal::type_source;
 use crate::midi_out::{MidiMessage, MidiOutKind, sysex_message};
 use crate::parse::{EaslMultiDocument, escape_string_literal};
 use crate::precompiled::PrecompiledProgram;
+use crate::preserve::PreservedState;
 use crate::render_settings::{RenderSetting, RenderSettings};
 use crate::thread_sync::{
   AtomicOp, AtomicWords, NativeAtomicWords, participant,
@@ -5970,6 +5972,10 @@ pub struct CaptureIO {
   /// How many times `system-entropy` has been called, which is what it
   /// returns (0, 1, 2, …), like `StringIO`'s.
   pub entropy_calls: u32,
+  /// Test hook: when set, the window loop ends after this many frames as
+  /// though a reload were requested (as `StdoutIO`'s reload flag does when
+  /// `--watch` sees a change), at the same frame boundary.
+  pub reload_after_frames: Option<usize>,
 }
 
 impl CaptureIO {
@@ -5983,6 +5989,7 @@ impl CaptureIO {
       screen_size: None,
       screens: vec![],
       entropy_calls: 0,
+      reload_after_frames: None,
     }
   }
 }
@@ -6261,7 +6268,12 @@ impl IOManager for CaptureIO {
   fn run_spawn_window_driver<D: FrameDriver<IO = Self>>(
     driver: &mut D,
   ) -> Result<bool, EvalError> {
+    let mut frames = 0;
     loop {
+      if driver.io_mut().reload_after_frames == Some(frames) {
+        return Ok(true);
+      }
+      frames += 1;
       match driver.run_frame() {
         Ok(_) => {}
         Err(EvalException::CloseWindow) => break,
@@ -7153,7 +7165,7 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
       .insert(name.clone(), SharedBufferState::GPUOutOfDate);
   }
   /// Marks GPU-bound vars in `names` as GPUOutOfDate (CPU wrote them).
-  fn mark_cpu_written(&mut self, names: &[Arc<str>]) {
+  pub(crate) fn mark_cpu_written(&mut self, names: &[Arc<str>]) {
     for name in names {
       if let Some(shared_index) = self.shared_indices.get(name).copied() {
         if self.shared_atomics[shared_index].is_some() {
@@ -7429,7 +7441,7 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
 
   /// For any GPU-bound var in `names` that is CPUOutOfDate, reads the buffer
   /// back from GPU and updates the CPU-side binding.
-  fn check_cpu_readable(&mut self, names: &[Arc<str>]) {
+  pub(crate) fn check_cpu_readable(&mut self, names: &[Arc<str>]) {
     let readbacks = self.pending_readbacks(names);
     if !readbacks.is_empty() {
       // Flush any queued compute before reading back, so the GPU has actually
@@ -7729,7 +7741,7 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
     }
   }
 
-  fn bind(&mut self, name: Arc<str>, value: Value, ty: Type) {
+  pub(crate) fn bind(&mut self, name: Arc<str>, value: Value, ty: Type) {
     if let Some(bindings) = self.bindings.get_mut(&name) {
       bindings.push((value, ty));
     } else {
@@ -7747,7 +7759,7 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
     }
     popped
   }
-  fn lookup(&self, name: &Arc<str>) -> Result<&Value, EvalError> {
+  pub(crate) fn lookup(&self, name: &Arc<str>) -> Result<&Value, EvalError> {
     self
       .bindings
       .get(name)
@@ -9491,9 +9503,15 @@ pub struct VmCpuRuntime<IO: IOManager> {
   /// Per-binding flag: VM slots have been written since the env's `Value`
   /// copy was last refreshed. Kept out of the hot path — set only by
   /// compiler-inserted `MarkCpuWritten` host ops.
-  slots_dirty: Vec<bool>,
+  pub(crate) slots_dirty: Vec<bool>,
   function_names: Vec<Arc<str>>,
   open_window: Option<OpenWindow>,
+  /// The `var`s a reload carries over (none for a precompiled program,
+  /// which is never reloaded).
+  pub(crate) manifest: StateManifest,
+  /// State from the program this one replaces, adopted when the entry
+  /// starts (see `crate::preserve`).
+  pending_state: Option<PreservedState>,
   /// The suspended activity and host-binding index of a readback the run
   /// is waiting on (see `HostSuspendReason::GpuReadback`).
   awaiting_readback: Option<(Activity, u16)>,
@@ -10222,7 +10240,7 @@ fn refresh_dirty_slots<IO: IOManager>(
 /// the VM's authoritative storage. Shared by the `CheckGpuToCpu` host op
 /// (CPU code about to read the variable) and the frame-boundary shared
 /// publish (main proxying GPU writes to other threads).
-fn readback_binding_into_vm<IO: IOManager>(
+pub(crate) fn readback_binding_into_vm<IO: IOManager>(
   env: &mut EvaluationEnvironment<IO>,
   slots_dirty: &mut [bool],
   shared_dirty: &mut [bool],
@@ -11516,12 +11534,14 @@ impl<IO: IOManager> VmCpuRuntime<IO> {
     external_vars: Option<Arc<ExternalVars>>,
   ) -> Result<Self, EvalError> {
     let spec = EnvironmentSpec::of(program.clone())?;
+    let manifest = StateManifest::of(&program);
     let (vm_program, function_names) =
       program.compile_to_bytecode_program_cpu();
     Self::from_parts(
       spec,
       vm_program,
       function_names,
+      manifest,
       io,
       #[cfg(feature = "window")]
       audio_source,
@@ -11558,6 +11578,7 @@ impl<IO: IOManager> VmCpuRuntime<IO> {
       environment,
       BytecodeProgram::without_initializing(cpu),
       cpu_function_names,
+      StateManifest::default(),
       io,
       #[cfg(feature = "window")]
       audio_source,
@@ -11569,6 +11590,7 @@ impl<IO: IOManager> VmCpuRuntime<IO> {
     spec: EnvironmentSpec,
     mut vm_program: BytecodeProgram,
     function_names: Vec<Arc<str>>,
+    manifest: StateManifest,
     io: IO,
     #[cfg(feature = "window")] audio_source: Option<crate::audio::AudioSource>,
     external_vars: Option<Arc<ExternalVars>>,
@@ -11618,6 +11640,8 @@ impl<IO: IOManager> VmCpuRuntime<IO> {
       slots_dirty,
       function_names,
       open_window: None,
+      manifest,
+      pending_state: None,
       awaiting_readback: None,
     })
   }
@@ -11645,6 +11669,68 @@ impl<IO: IOManager> VmCpuRuntime<IO> {
     }
   }
 
+  /// [`Self::run`], carrying `preserved` (the state of the program this one
+  /// replaces) into this one as its entry starts, and returning this
+  /// program's state when a reload replaces it (see `crate::preserve`).
+  pub fn run_preserving(
+    &mut self,
+    entry_name: &str,
+    preserved: Option<PreservedState>,
+  ) -> Result<Option<PreservedState>, EvalError> {
+    self.pending_state = preserved;
+    let mut state = self.start(entry_name)?;
+    loop {
+      match state {
+        VmRunState::Finished => return Ok(None),
+        VmRunState::WindowOpen => {
+          let reload = IO::run_spawn_window_driver(&mut self.window_driver())?;
+          if reload {
+            return self.preserved_state().map(Some);
+          }
+          state = self.resume_after_window()?;
+        }
+        VmRunState::AwaitingReadback => unreachable!(
+          "IO managers that can't block on the GPU must drive the runtime \
+           with `start`/`run_frame`/`complete_readback`"
+        ),
+      }
+    }
+  }
+
+  /// Adopts `state`, the state of the program this one replaces, as
+  /// [`Self::start`] starts the entry: [`Self::run_preserving`]'s adoption,
+  /// for hosts stepping the runtime themselves.
+  pub fn adopt_on_start(&mut self, state: PreservedState) {
+    self.pending_state = Some(state);
+  }
+
+  /// Runs function `function` (one taking no arguments) to completion,
+  /// with the host, between frames.
+  pub(crate) fn run_function(
+    &mut self,
+    function: usize,
+  ) -> Result<(), EvalError> {
+    use crate::vm::bytecode::RunResult;
+    self.program.prepare_to_run_function(function);
+    let mut host = VmHostView {
+      env: &mut self.env,
+      slots_dirty: &mut self.slots_dirty,
+    };
+    match self
+      .program
+      .execute_with_host(&mut host)
+      .map_err(|e| e.located_in_vm(&self.program, &self.env.documents))?
+    {
+      RunResult::Finished => Ok(()),
+      RunResult::Trapped(trap) => Err(
+        EvalError::from(trap).located_in_vm(&self.program, &self.env.documents),
+      ),
+      RunResult::Suspended(reason) => {
+        unreachable!("a function run between frames suspended: {reason:?}")
+      }
+    }
+  }
+
   /// Begins running the `@cpu` entry point named `entry_name`, returning
   /// once it finishes, opens a window, or awaits a GPU readback. This and
   /// [`Self::run_frame`] and [`Self::complete_readback`] let hosts that own
@@ -11661,6 +11747,9 @@ impl<IO: IOManager> VmCpuRuntime<IO> {
       &mut self.env,
       &mut self.slots_dirty,
     )?;
+    if let Some(state) = self.pending_state.take() {
+      self.adopt_state(state);
+    }
     refresh_vm_window_info(
       &mut self.program,
       &mut self.env,
@@ -12153,6 +12242,29 @@ pub fn run_program_entry_with_io_from_path<IO: IOManager>(
     let _ = source_path;
     run_program_with_runtime(program, entry, io, CpuRuntime::default())
   }
+}
+
+/// [`run_program_entry_with_io_from_path`], carrying `preserved` (the state
+/// of the program this one replaces) into this one before its entry starts,
+/// and returning this one's state when a reload replaces it (see
+/// `crate::preserve`). Runs on the bytecode VM.
+#[cfg(feature = "window")]
+pub fn run_program_entry_preserving_state<IO: IOManager>(
+  program: Program,
+  entry: Option<&str>,
+  io: IO,
+  source_path: &std::path::Path,
+  preserved: Option<PreservedState>,
+) -> Result<(IO, Option<PreservedState>), EvalError> {
+  let audio_source = try_compile_audio_source(
+    &program,
+    source_path,
+    crate::audio::AudioBackend::default(),
+  );
+  let entry_name = pick_entry_point_name(&program, entry)?;
+  let mut runtime = VmCpuRuntime::new(program, io, audio_source)?;
+  let state = runtime.run_preserving(&entry_name, preserved)?;
+  Ok((runtime.env.io, state))
 }
 
 /// `run_program_entry_with_io_from_path` with an explicit runtime choice.

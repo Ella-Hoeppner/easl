@@ -29,7 +29,7 @@ use winit::{
 };
 // winit only supports run-on-demand event loops on desktop platforms
 #[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
-use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
+use winit::platform::pump_events::{EventLoopExtPumpEvents, PumpStatus};
 
 use crate::compiler::vertex_inputs::{VertexInputLayout, VertexScalar};
 use crate::interpreter::{
@@ -45,8 +45,8 @@ use crate::render_settings::{
 };
 
 // winit forbids creating more than one EventLoop per process. We keep one alive
-// in a thread-local and reuse it across multiple spawn-window calls via
-// run_app_on_demand, which takes &mut self instead of consuming the loop.
+// in a thread-local and reuse it across multiple spawn-window calls, pumping
+// it (`run_window_loop`), which takes &mut self instead of consuming the loop.
 #[cfg(not(target_arch = "wasm32"))]
 thread_local! {
   static EVENT_LOOP: RwLock<Option<EventLoop<()>>> = RwLock::new(None);
@@ -291,17 +291,20 @@ pub(crate) fn run_window_loop<D: FrameDriver>(
       observed_presented_interval: None,
       reload: false,
     };
-    event_loop.run_app_on_demand(&mut app).unwrap();
-    // If a reload is pending, re-show the window immediately so it stays
-    // visible while the main thread recompiles.  macOS orders the window
-    // out when the RunLoop stops; showing it here (before the next
-    // run_app_on_demand) minimises the flicker.
-    if app.reload {
-      PERSISTENT_RELOAD_STATE.with(|c| {
-        if let Some(state) = c.borrow().as_ref() {
-          state.window.set_visible(true);
-        }
-      });
+    // Pumped one iteration at a time, and never exited: a run ends when the
+    // app is done (its window closed, by the user or `close-window`, or an
+    // error) or a reload keeps its window, and the loop just stops being
+    // pumped. Exiting it would close every window (winit does, on macOS),
+    // including the one a reload keeps, which would then be shown again
+    // disconnected from winit, its close button closing it without telling
+    // the run; and a pumped loop, once exited, stays exited.
+    loop {
+      if let PumpStatus::Exit(_) = event_loop.pump_app_events(None, &mut app) {
+        break;
+      }
+      if app.closed || app.reload {
+        break;
+      }
     }
     match app.error {
       None => Ok(app.reload),
@@ -2982,6 +2985,13 @@ impl<'a, D: FrameDriver> App<'a, D> {
   /// drawn by the OS, and since every later frame is requested by the one
   /// before it (and the reload flag is checked after each frame), a run
   /// that never gets a first frame never does anything.
+  /// Ends the run: closes its window (dropping it), for the next run to
+  /// make a new one.
+  fn close(&mut self) {
+    self.closed = true;
+    self.state = None;
+  }
+
   fn setup_window(&mut self, event_loop: &ActiveEventLoop) {
     self.create_or_reuse_window(event_loop);
     if let Some(state) = &self.state {
@@ -3036,10 +3046,6 @@ impl<'a, D: FrameDriver> App<'a, D> {
           gpu.mouse_captured = false;
         }
       }
-      // Re-show the window: macOS may have ordered it out during the
-      // resign-active → become-active lifecycle that happens while the main
-      // thread was busy recompiling between run_app_on_demand calls.
-      state.window.set_visible(true);
       self.driver.io_mut().set_gpu(Arc::clone(&state.gpu));
       self.state = Some(state);
       return;
@@ -3106,8 +3112,8 @@ impl<'a, D: FrameDriver> ApplicationHandler for App<'a, D> {
     }
   }
 
-  /// Fallback for platforms (macOS) where `resumed` is not re-fired on the
-  /// second `run_app_on_demand` call because the app never went inactive.
+  /// Setup for a run that takes over a window a reload kept, for which the
+  /// loop (still running) sends no `resumed`.
   /// With `ControlFlow::Poll` this fires every iteration, so we guard with
   /// `self.state.is_none()` to run setup at most once.
   fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
@@ -3138,7 +3144,7 @@ impl<'a, D: FrameDriver> ApplicationHandler for App<'a, D> {
     event: WinitWindowEvent,
   ) {
     match event {
-      WinitWindowEvent::CloseRequested => event_loop.exit(),
+      WinitWindowEvent::CloseRequested => self.close(),
       WinitWindowEvent::Resized(new_size) => {
         if let Some(state) = &mut self.state {
           state.resize(new_size.width, new_size.height);
@@ -3146,7 +3152,9 @@ impl<'a, D: FrameDriver> ApplicationHandler for App<'a, D> {
         }
       }
       WinitWindowEvent::RedrawRequested => {
-        if self.closed {
+        // A redraw the previous run requested can arrive before this run
+        // has taken over the window, and one can follow this run's reload.
+        if self.closed || self.reload || self.state.is_none() {
           return;
         }
         let now = Instant::now();
@@ -3168,14 +3176,12 @@ impl<'a, D: FrameDriver> ApplicationHandler for App<'a, D> {
         match self.driver.run_frame() {
           Ok(_) => {}
           Err(EvalException::CloseWindow) => {
-            self.closed = true;
-            event_loop.exit();
+            self.close();
             return;
           }
           Err(e) => {
-            self.closed = true;
             self.error = Some(e.into());
-            event_loop.exit();
+            self.close();
             return;
           }
         }
@@ -3260,8 +3266,9 @@ impl<'a, D: FrameDriver> ApplicationHandler for App<'a, D> {
           // shader and pipelines, never touching the window or surface.
           PERSISTENT_RELOAD_STATE
             .with(|cell| *cell.borrow_mut() = self.state.take());
+          // The loop stops being pumped (see `run_window_loop`), keeping the
+          // window.
           self.reload = true;
-          event_loop.exit();
         }
       }
       WinitWindowEvent::KeyboardInput { event, .. } => {

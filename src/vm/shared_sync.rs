@@ -63,45 +63,14 @@ pub fn publish_shared(
     }
     let mut buffer = shared.scratch[index].take().unwrap_or_else(Vec::new);
     buffer.clear();
-    match info.storage {
-      SharedVarStorage::Slots { position, size } => {
-        let words = &stack[position as usize..(position + size) as usize];
-        if info.layout.needs_wire_encoding() {
-          // slot-backed value embedding heap ids (a struct/enum/fixed-
-          // array with a runtime-sized field): serialize by dereferencing
-          // the ids so nothing heap-private crosses
-          serialize_flat_value(&info.layout, words, heap, &mut buffer);
-        } else {
-          buffer.extend_from_slice(words);
-        }
-      }
-      SharedVarStorage::DynMemory { region, stride } => {
-        if info.layout.needs_wire_encoding() {
-          // heap-involving elements: the serialized wire format (see the
-          // module comment below) — ids are dereferenced and contents
-          // inlined, so nothing heap-private crosses
-          let ValueLayout::DynArray(element) = &info.layout else {
-            unreachable!()
-          };
-          serialize_dyn_memory(
-            element,
-            &dyn_memory[region as usize],
-            heap,
-            &mut buffer,
-          );
-        } else {
-          match &dyn_memory[region as usize] {
-            DynMemory::Words(words) => buffer.extend_from_slice(words),
-            DynMemory::Zeroed { elements } => {
-              buffer.resize(*elements as usize * stride as usize, 0);
-            }
-            DynMemory::Cells(_) => {
-              unreachable!("Cells storage on a flat-element shared region")
-            }
-          }
-        }
-      }
-    }
+    encode_storage(
+      &info.storage,
+      &info.layout,
+      stack,
+      dyn_memory,
+      heap,
+      &mut buffer,
+    );
     let (version, returned) = table.slots[index].publish(buffer);
     // adopting our own publication would be a wasted copy — we already
     // hold exactly this state
@@ -142,64 +111,131 @@ pub fn adopt_shared(
     else {
       continue;
     };
-    match info.storage {
-      SharedVarStorage::Slots { position, size } => {
-        let range = position as usize..(position + size) as usize;
-        if info.layout.needs_wire_encoding() {
-          // free the heap ids the slots currently hold (previous
-          // snapshot/seed), then rebuild the value, minting fresh cells
-          // in this replica's heap
-          release_flat_value_ids(
-            &info.layout,
-            &stack[range.clone()],
-            heap,
-            heap_free,
-          );
-          let mut reader = WireReader {
-            words: &snapshot.words,
-            pos: 0,
-          };
-          let mut words = Vec::with_capacity(size as usize);
-          deserialize_flat_value(
-            &info.layout,
-            &mut reader,
-            &mut words,
-            heap,
-            heap_free,
-          );
-          stack[position as usize..position as usize + words.len()]
-            .copy_from_slice(&words);
-        } else {
-          let n = (size as usize).min(snapshot.words.len());
-          stack[position as usize..position as usize + n]
-            .copy_from_slice(&snapshot.words[..n]);
-        }
+    decode_storage(
+      &info.storage,
+      &info.layout,
+      &snapshot.words,
+      stack,
+      dyn_memory,
+      heap,
+      heap_free,
+    );
+    shared.adopted[index] = snapshot.version;
+    on_adopt(index as u16);
+  }
+}
+
+/// Appends the value stored at `storage` to `out`, in the wire format
+/// `decode_storage` reads: flat words, or for a value embedding heap ids,
+/// the ids dereferenced and their contents inlined, so nothing private to
+/// this heap leaves it. How a value crosses threads (`publish_shared`) and
+/// state-preserving reloads (`crate::preserve`).
+pub(crate) fn encode_storage(
+  storage: &SharedVarStorage,
+  layout: &ValueLayout,
+  stack: &[u32],
+  dyn_memory: &[DynMemory],
+  heap: &[Option<Arc<HeapCell>>],
+  out: &mut Vec<u32>,
+) {
+  match *storage {
+    SharedVarStorage::Slots { position, size } => {
+      let words = &stack[position as usize..(position + size) as usize];
+      if layout.needs_wire_encoding() {
+        // slot-backed value embedding heap ids (a struct/enum/fixed-
+        // array with a runtime-sized field): serialize by dereferencing
+        // the ids so nothing heap-private crosses
+        serialize_flat_value(layout, words, heap, out);
+      } else {
+        out.extend_from_slice(words);
       }
-      SharedVarStorage::DynMemory { region, stride } => {
-        let region = &mut dyn_memory[region as usize];
-        if info.layout.needs_wire_encoding() {
-          let ValueLayout::DynArray(element) = &info.layout else {
-            unreachable!()
-          };
-          // the region owns its embedded ids — release them before the
-          // wholesale replacement (`Cells` children release via `Drop`)
-          release_embedded_region_ids(element, region, heap, heap_free);
-          let mut reader = WireReader {
-            words: &snapshot.words,
-            pos: 0,
-          };
-          let count = reader.read() as usize;
-          *region =
-            deserialize_elements(element, count, &mut reader, heap, heap_free);
-        } else {
-          let words = region.words_mut(stride as usize);
-          words.clear();
-          words.extend_from_slice(&snapshot.words);
+    }
+    SharedVarStorage::DynMemory { region, stride } => {
+      if layout.needs_wire_encoding() {
+        // heap-involving elements: the serialized wire format (see the
+        // module comment below) — ids are dereferenced and contents
+        // inlined, so nothing heap-private crosses
+        let ValueLayout::DynArray(element) = layout else {
+          unreachable!()
+        };
+        serialize_dyn_memory(element, &dyn_memory[region as usize], heap, out);
+      } else {
+        match &dyn_memory[region as usize] {
+          DynMemory::Words(words) => out.extend_from_slice(words),
+          DynMemory::Zeroed { elements } => {
+            out.resize(out.len() + *elements as usize * stride as usize, 0);
+          }
+          DynMemory::Cells(_) => {
+            unreachable!("Cells storage on a flat-element shared region")
+          }
         }
       }
     }
-    shared.adopted[index] = snapshot.version;
-    on_adopt(index as u16);
+  }
+}
+
+/// Replaces the value stored at `storage` with the one `encoded` holds (as
+/// `encode_storage` writes them), releasing the heap ids the storage held
+/// and minting fresh cells in this heap for the new value's.
+pub(crate) fn decode_storage(
+  storage: &SharedVarStorage,
+  layout: &ValueLayout,
+  encoded: &[u32],
+  stack: &mut [u32],
+  dyn_memory: &mut [DynMemory],
+  heap: &mut Vec<Option<Arc<HeapCell>>>,
+  heap_free: &mut Vec<u32>,
+) {
+  match *storage {
+    SharedVarStorage::Slots { position, size } => {
+      let range = position as usize..(position + size) as usize;
+      if layout.needs_wire_encoding() {
+        // free the heap ids the slots currently hold (previous
+        // snapshot/seed), then rebuild the value, minting fresh cells
+        // in this replica's heap
+        release_flat_value_ids(layout, &stack[range.clone()], heap, heap_free);
+        let mut reader = WireReader {
+          words: encoded,
+          pos: 0,
+        };
+        let mut words = Vec::with_capacity(size as usize);
+        deserialize_flat_value(
+          layout,
+          &mut reader,
+          &mut words,
+          heap,
+          heap_free,
+        );
+        stack[position as usize..position as usize + words.len()]
+          .copy_from_slice(&words);
+      } else {
+        let n = (size as usize).min(encoded.len());
+        stack[position as usize..position as usize + n]
+          .copy_from_slice(&encoded[..n]);
+      }
+    }
+    SharedVarStorage::DynMemory { region, stride } => {
+      let region = &mut dyn_memory[region as usize];
+      if layout.needs_wire_encoding() {
+        let ValueLayout::DynArray(element) = layout else {
+          unreachable!()
+        };
+        // the region owns its embedded ids — release them before the
+        // wholesale replacement (`Cells` children release via `Drop`)
+        release_embedded_region_ids(element, region, heap, heap_free);
+        let mut reader = WireReader {
+          words: encoded,
+          pos: 0,
+        };
+        let count = reader.read() as usize;
+        *region =
+          deserialize_elements(element, count, &mut reader, heap, heap_free);
+      } else {
+        let words = region.words_mut(stride as usize);
+        words.clear();
+        words.extend_from_slice(encoded);
+      }
+    }
   }
 }
 

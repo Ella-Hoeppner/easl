@@ -18,7 +18,7 @@ use super::{
   types::{AbstractType, ConcreteArraySize, ExpTypeInfo, Type, TypeState},
 };
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 enum SerializedType {
   Unit,
   F32,
@@ -45,12 +45,19 @@ enum SerializedType {
 /// several values (`EnumVariant::several_values`, which printing reads), and
 /// whether it's a unit variant (`AbstractEnumVariant::unit`, which printing
 /// and reading text read).
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 struct SerializedVariant {
   name: Arc<str>,
   payload: SerializedType,
   several_values: bool,
   unit: bool,
+}
+
+/// Whether values of `a` and `b`, types from separate compiles, are laid
+/// out alike: the same structure, with the same struct, enum, and variant
+/// names. A value of one can be read as the other.
+pub(crate) fn same_layout(a: &Type, b: &Type) -> bool {
+  SerializedType::of(a) == SerializedType::of(b)
 }
 
 impl SerializedType {

@@ -850,6 +850,7 @@ impl Program {
         external: false,
         directly_user_written: false,
         declared_binding: false,
+        holds_function_values: false,
       };
       match &split {
         Some(split) => {

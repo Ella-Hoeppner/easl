@@ -2379,6 +2379,22 @@ impl BytecodeProgram {
       .find(|(n, _, _)| &**n == name)
       .map(|&(_, region, stride)| (region, stride))
   }
+  /// The functions of the copy-backs deferred now, which this forgets:
+  /// running each one completes its copy-back.
+  pub(crate) fn take_deferred_copy_backs(&mut self) -> Vec<usize> {
+    let mut functions = vec![];
+    for location in 0..self.deferred.len() {
+      if let Some(copy_back) = (self.deferred[location] as usize)
+        .checked_sub(1)
+        .and_then(|index| self.code.deferred_copy_backs.get(index))
+      {
+        self.deferred[location] = 0;
+        self.deferred_owners[usize::from(copy_back.owner)] = 0;
+        functions.push(usize::from(copy_back.function));
+      }
+    }
+    functions
+  }
   /// Base stack slot and size (in u32 slots) of the global named `name`.
   pub fn get_global_slot(&self, name: &str) -> Option<(u16, u16)> {
     self
