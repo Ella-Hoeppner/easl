@@ -67,10 +67,59 @@ thread_local! {
 /// when the reloaded program exits without opening a window.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn close_persistent_window() {
-  PERSISTENT_RELOAD_STATE.with(|cell| cell.borrow_mut().take());
+  if let Some(state) =
+    PERSISTENT_RELOAD_STATE.with(|cell| cell.borrow_mut().take())
+  {
+    state.close();
+  }
 }
 #[cfg(target_arch = "wasm32")]
 pub fn close_persistent_window() {}
+
+/// Handles the events the event loop delivers between runs by ignoring
+/// them.
+#[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
+struct BetweenRuns;
+
+#[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
+impl ApplicationHandler for BetweenRuns {
+  fn resumed(&mut self, _event_loop: &ActiveEventLoop) {}
+  fn window_event(
+    &mut self,
+    _event_loop: &ActiveEventLoop,
+    _window_id: WindowId,
+    _event: WinitWindowEvent,
+  ) {
+  }
+}
+
+/// Runs the window event loop for up to `timeout` (returning early once it
+/// has handled events) while no program is running: a host waiting between
+/// runs (`easl run --watch` waiting for a change) calls it repeatedly.
+/// Nothing else runs the loop then, and the OS finishes closing a closed
+/// window (its closing animation), and keeps the app responsive, only while
+/// it runs: a closed window would otherwise stay on screen, frozen. Before
+/// any window, it just waits.
+#[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
+pub fn run_window_events_between_runs(timeout: Duration) {
+  let ran = EVENT_LOOP.with(|cell| match cell.write().unwrap().as_mut() {
+    Some(event_loop) => {
+      // A run leaves the loop polling, which returns at once.
+      event_loop.set_control_flow(ControlFlow::Wait);
+      let _ = event_loop.pump_app_events(Some(timeout), &mut BetweenRuns);
+      true
+    }
+    None => false,
+  });
+  if !ran {
+    std::thread::sleep(timeout);
+  }
+}
+/// iOS has no event loop easl runs (see `run_window_loop`): this just waits.
+#[cfg(target_os = "ios")]
+pub fn run_window_events_between_runs(timeout: Duration) {
+  std::thread::sleep(timeout);
+}
 
 /// Returns the GPU core from the persistent reload state (if any), without
 /// consuming it. Used by `ensure_gpu_ready` so that pre-spawn-window compute
@@ -2117,6 +2166,17 @@ impl GpuCore {
     self.screen_target = target;
   }
 
+  /// Removes the window surface, for a window that's closing: the surface
+  /// holds its window, and this core can outlive the window (an IO manager
+  /// keeps it between runs), so the window couldn't close while the core
+  /// held it. Screen draws afterwards run into a stand-in, as headless.
+  pub(crate) fn detach_surface(&mut self) {
+    self.frame_screen = None;
+    self.surface = None;
+    self.surface_config = None;
+    self.screen_target = ScreenTarget::StandIn;
+  }
+
   /// Resizes the surface (and the window size the screen texture follows).
   /// Ends any frame in progress unpresented: a surface can't be configured
   /// while one of its images is held.
@@ -2989,7 +3049,9 @@ impl<'a, D: FrameDriver> App<'a, D> {
   /// make a new one.
   fn close(&mut self) {
     self.closed = true;
-    self.state = None;
+    if let Some(state) = self.state.take() {
+      state.close();
+    }
   }
 
   fn setup_window(&mut self, event_loop: &ActiveEventLoop) {
@@ -3591,6 +3653,12 @@ pub fn install_gpu_error_handler(device: &wgpu::Device) {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl RenderState {
+  /// Closes the window: detaches its surface from the GPU core, which may
+  /// outlive it, and drops it.
+  fn close(self) {
+    self.gpu.write().unwrap().detach_surface();
+  }
+
   async fn new(
     window: Arc<Window>,
     wgsl: &str,
