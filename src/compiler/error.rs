@@ -750,6 +750,52 @@ pub enum CompileErrorKind {
   #[error("this vertex shader's inputs use location {0} twice")]
   OverlappingVertexLocations(usize),
   #[error(
+    "an `@external` function can't also be an entry point: the host calls \
+     it directly. Call it from the entry point instead"
+  )]
+  ExternalFunctionIsEntryPoint,
+  #[error(
+    "an `@external` function can't be generic: the host calls one compiled \
+     body, so its signature must name concrete types"
+  )]
+  GenericExternalFunction,
+  #[error(
+    "an `@external` function's parameters can't be references (`@ref` or \
+     `@var @ref`): the host passes values. Return the result instead"
+  )]
+  ExternalFunctionTakesReference,
+  #[error(
+    "an `@external` function can't take or return `{0}`: the host passes \
+     values as words, and functions, textures, samplers, atomics, and videos \
+     have no such form"
+  )]
+  UnencodableExternalFunctionType(String),
+  #[error(
+    "`{0}` is `@external`, so it can't share its name with another \
+     function: the host calls it by name"
+  )]
+  OverloadedExternalFunction(String),
+  #[error(
+    "an `@external` function can't call `{0}`, which needs a running \
+     program (a window, GPU work, audio, or MIDI output): the host calls \
+     the function on its own"
+  )]
+  ExternalFunctionNeedsRunningProgram(String),
+  #[error("an `@external` function can't print")]
+  ExternalFunctionPrints,
+  #[error(
+    "an `@external` function can't call `{0}`: it reads {1}, which nothing \
+     refreshes between the host's calls. Pass the value as an argument \
+     instead"
+  )]
+  ExternalFunctionReadsInput(String, String),
+  #[error(
+    "an `@external` function can't use `{0}`, which {1}: the host's calls \
+     run on the CPU, apart from the GPU's copy, so they could see a \
+     different value. Pass the value as an argument instead"
+  )]
+  ExternalFunctionUsesGpuGlobal(String, String),
+  #[error(
     "a draw's vertex data, instance data, and indices must be arrays held \
      by GPU-bound globals (`var`s not marked `@local`), passed by name"
   )]
@@ -1162,6 +1208,26 @@ impl PartialEq for CompileErrorKind {
         Self::OverlappingVertexLocations(l0),
         Self::OverlappingVertexLocations(r0),
       ) => l0 == r0,
+      (
+        Self::UnencodableExternalFunctionType(l0),
+        Self::UnencodableExternalFunctionType(r0),
+      ) => l0 == r0,
+      (
+        Self::OverloadedExternalFunction(l0),
+        Self::OverloadedExternalFunction(r0),
+      ) => l0 == r0,
+      (
+        Self::ExternalFunctionNeedsRunningProgram(l0),
+        Self::ExternalFunctionNeedsRunningProgram(r0),
+      ) => l0 == r0,
+      (
+        Self::ExternalFunctionReadsInput(l0, l1),
+        Self::ExternalFunctionReadsInput(r0, r1),
+      ) => l0 == r0 && l1 == r1,
+      (
+        Self::ExternalFunctionUsesGpuGlobal(l0, l1),
+        Self::ExternalFunctionUsesGpuGlobal(r0, r1),
+      ) => l0 == r0 && l1 == r1,
       (
         Self::NonConstantInitializerInShader(l0),
         Self::NonConstantInitializerInShader(r0),

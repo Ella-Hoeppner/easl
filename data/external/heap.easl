@@ -1,0 +1,58 @@
+;* `@external` functions taking and returning Strings and runtime-sized
+   arrays, alone and inside other values. *;
+
+(struct Labeled
+  label: String
+  values: [u32])
+
+(enum Token
+  (Word String)
+  (Number u32))
+
+(var history: [String])
+
+@external
+(defn shout [text: String]: String
+  (= history (push history text))
+  (concat text "!"))
+
+@external
+(defn total [values: [u32]]: u32
+  (let [@var sum 0u]
+    (for [i
+          0u
+          (< i (length values))
+          (+= i 1u)]
+      (+= sum (values i)))
+    sum))
+
+@external
+(defn label-all [labels: [String]
+                 count: u32]: [Labeled]
+  (let [@var out: [Labeled] ~[]]
+    (for [i
+          0u
+          (< i (length labels))
+          (+= i 1u)]
+      (let [@var values: [u32] ~[]]
+        (for [j 0u (< j count) (+= j 1u)]
+          (= values (push values (+ i j))))
+        (= out
+           (push out
+                 (Labeled (labels i) values)))))
+    out))
+
+@external
+(defn first-token [labeled: Labeled]: Token
+  (if (> (length labeled.values) 0u)
+    (Token/Number (labeled.values 0u))
+    (Token/Word labeled.label)))
+
+@external
+(defn heard []: [String]
+  history)
+
+@external
+(defn element [values: [u32]
+               i: u32]: u32
+  (values i))

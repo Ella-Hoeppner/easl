@@ -1,0 +1,36 @@
+;* What an `@external` function's signature can't be. *;
+
+@external
+(defn (identity T) [x: T]: T x)
+
+@external
+(defn scale [@ref x: f32]: f32
+  (* x 2.))
+
+@external
+(defn bump [@var @ref x: f32]
+  (+= x 1.))
+
+@external
+(defn apply [f: (Fn [f32] f32)]: f32
+  (f 1.))
+
+@external
+(defn pick-sampler []: (Fn [f32] f32)
+  (fn [x: f32]
+    x))
+
+@external
+(defn describe [x: f32]: f32
+  x)
+
+(defn describe [x: u32]: u32
+  x)
+
+@external
+(defn sample [t: (Texture2D f32)]: vec4f
+  (texture-load t (vec2u 0u) 0u))
+
+@cpu
+(defn main []
+  (print (identity 1.)))

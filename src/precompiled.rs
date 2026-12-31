@@ -40,7 +40,8 @@ pub struct PrecompiledProgram {
 }
 
 impl PrecompiledProgram {
-  /// Compiles a validated program, with every `@cpu` entry point it has.
+  /// Compiles a validated program, with every `@cpu` entry point and
+  /// `@external` function it has.
   pub fn new(program: Program) -> Result<Self, EvalError> {
     let mut entries: Vec<_> = program
       .cpu_entry_points()
@@ -63,7 +64,8 @@ impl PrecompiledProgram {
     entries.sort();
     let entry_points: Vec<Arc<str>> =
       entries.into_iter().map(|(_, name)| name).collect();
-    if entry_points.is_empty() {
+    // A program a host only calls `@external` functions of needs no entry.
+    if entry_points.is_empty() && program.external_functions().is_empty() {
       return Err(UserspaceEvalError::NoCpuEntryPoint.into());
     }
     let audio = (!program

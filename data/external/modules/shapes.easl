@@ -1,0 +1,3 @@
+@external
+(defn area [r: f32]: f32
+  (* r r 3.))

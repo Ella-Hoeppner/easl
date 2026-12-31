@@ -1,0 +1,4 @@
+;* An `@external` function can't also be an entry point. *;
+
+@external
+@compute (defn annotated [])

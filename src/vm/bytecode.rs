@@ -21,6 +21,7 @@ use crate::render_settings::RenderSetting;
 use crate::thread_sync::{
   AtomicOp, AtomicWords, NativeAtomicWords, ThreadSharedTable,
 };
+use crate::vm::exports::{Export, ExportPlan};
 
 // Public for easl's own integration tests, not a stable API.
 #[doc(hidden)]
@@ -1778,6 +1779,10 @@ pub struct Code {
   pub(crate) deferred_copy_backs: Vec<DeferredCopyBack>,
   /// Each deferred owner's host binding (`u16::MAX` for none).
   pub(crate) deferred_owner_bindings: Vec<u16>,
+  /// The `@external` functions a host can call (CPU-runtime mode; empty
+  /// for audio-mode programs).
+  #[serde(default)]
+  pub(crate) exports: Vec<Export>,
 }
 
 /// A dispatch's copy-back of a capture's global into the location it
@@ -1883,6 +1888,17 @@ impl Code {
         return Err(format!(
           "deferred copy-back {copy_back:?} names a function, location, or \
            owner that doesn't exist"
+        ));
+      }
+    }
+    for export in self.exports.iter() {
+      if export.function as usize >= self.functions.len()
+        || !export.fits_in(self.min_stack_size, self.shared_vars.len())
+      {
+        return Err(format!(
+          "the export `{}` names a function, slots, or shared variables \
+           that don't exist",
+          export.name
         ));
       }
     }
@@ -2228,6 +2244,9 @@ pub struct BytecodeProgram {
   /// instruction, then the call instruction of each function it was in,
   /// innermost first (see `Code::source_trace`).
   pub(crate) trap_site: Vec<u32>,
+  /// How a call of each export moves its words (`Code::exports`), worked
+  /// out once from the validated code.
+  pub(crate) export_plans: Vec<ExportPlan>,
 }
 
 impl BytecodeProgram {
@@ -2302,6 +2321,7 @@ impl BytecodeProgram {
       audio_output_rate: 0.,
       audio_input: AudioInput::default(),
       trap_site: vec![],
+      export_plans: code.exports.iter().map(Export::plan).collect(),
       code,
     };
     program
@@ -2485,6 +2505,7 @@ impl BytecodeProgram {
         audio_output_rate: _,
       audio_input,
       trap_site,
+      export_plans: _,
     } = self;
     // Heap helpers for the `Heap*` ops. `release` implements
     // drop-on-overwrite: the previous occupant of a heap-id destination
@@ -4104,6 +4125,7 @@ mod validation_tests {
       deferred_owner_count: 0,
       deferred_copy_backs: vec![],
       deferred_owner_bindings: vec![],
+      exports: vec![],
     }
   }
 

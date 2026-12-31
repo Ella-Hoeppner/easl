@@ -2567,10 +2567,16 @@ impl Program {
       if let FunctionImplementationKind::Composite(implementation) =
         &f.implementation
       {
+        // The host calls an `@external` function on the CPU.
         let mask = f
           .entry_point
           .map(|e| bit(context_of_entry(&e)))
-          .unwrap_or(0);
+          .unwrap_or(0)
+          | if implementation.read().unwrap().external.is_some() {
+            bit(CPU)
+          } else {
+            0
+          };
         if mask != 0 {
           worklist.push((f.name.clone(), mask));
         }
@@ -5052,6 +5058,7 @@ impl Program {
                           entry_point: None,
                           dispatched: false,
                           directly_user_written: false,
+                          external: None,
                           vertex_inputs: vec![],
                           flattened_vertex_params: vec![],
                           expression: {
@@ -8071,6 +8078,10 @@ impl Program {
     if !errors.is_empty() {
       return errors;
     }
+    self.validate_external_signatures(&mut errors);
+    if !errors.is_empty() {
+      return errors;
+    }
     self.resolve_overload_groups();
     self.rewrite_aliased_builtin_calls();
     for var in self.top_level_vars.iter_mut() {
@@ -8183,6 +8194,10 @@ impl Program {
     // Rewrites window-info queries into binding reads before effect
     // validation, so GPU entries no longer contain the queries (or the
     // String key literals they take).
+    self.validate_external_function_calls(&mut errors);
+    if !errors.is_empty() {
+      return errors;
+    }
     self.extract_gpu_window_info();
     self.validate_gpu_runtime_sized_use(&mut errors);
     if !errors.is_empty() {
@@ -8240,6 +8255,10 @@ impl Program {
     // reads.
     self.validate_context_exclusivity(&mut errors);
     self.validate_workgroup_uniform_loads(&mut errors);
+    if !errors.is_empty() {
+      return errors;
+    }
+    self.validate_external_function_globals(&mut errors);
     if !errors.is_empty() {
       return errors;
     }
@@ -9234,12 +9253,14 @@ impl Program {
     let var_names: HashSet<Arc<str>> =
       self.top_level_vars.iter().map(|v| v.name.clone()).collect();
     let mut memo = EffectsMemo::default();
-    let mut globals_reachable_from = |root_entry: fn(&EntryPoint) -> bool| {
+    // The globals touched by what one thread runs: the functions `root`
+    // picks and everything they reach.
+    let mut touched_by = |root: fn(&AbstractFunctionSignature) -> bool| {
       let mut visited: HashSet<Arc<str>> = HashSet::new();
       let mut queue: Vec<Arc<RwLock<TopLevelFunction>>> = vec![];
       for f in self.abstract_functions_iter() {
         let f = f.read().unwrap();
-        if f.entry_point.map(|e| root_entry(&e)).unwrap_or(false)
+        if root(&f)
           && let FunctionImplementationKind::Composite(implementation) =
             &f.implementation
           && visited.insert(f.name.clone())
@@ -9318,8 +9339,10 @@ impl Program {
       }
       globals
     };
-    let mut main_globals =
-      globals_reachable_from(|e| matches!(e, EntryPoint::Cpu));
+    // The host calls `@external` functions on the main thread.
+    let mut main_globals = touched_by(|f| {
+      matches!(f.entry_point, Some(EntryPoint::Cpu)) || f.is_external()
+    });
     // The main thread writes every window-info variable at the start of
     // each frame, so audio code reading one shares it with main whether or
     // not main's own code reads it.
@@ -9330,7 +9353,7 @@ impl Program {
         .map(|(_, name)| name.clone()),
     );
     let audio_globals =
-      globals_reachable_from(|e| matches!(e, EntryPoint::Audio));
+      touched_by(|f| matches!(f.entry_point, Some(EntryPoint::Audio)));
     let external_globals: HashSet<Arc<str>> = self
       .top_level_vars
       .iter()
@@ -9505,13 +9528,13 @@ impl Program {
       let mut reachable: HashSet<Arc<str>> = HashSet::new();
       let mut queue: Vec<Arc<RwLock<TopLevelFunction>>> = vec![];
       for (name, f) in &ordered_functions {
-        let is_entry = f
-          .read()
-          .unwrap()
-          .entry_point
-          .map(|e| is_target_entry(e))
-          .unwrap_or(false);
-        if is_entry && reachable.insert(name.clone()) {
+        // The host calls `@external` functions on the CPU runtime.
+        let is_root = {
+          let f = f.read().unwrap();
+          f.entry_point.is_some_and(|e| is_target_entry(e))
+            || (cpu_mode && f.external.is_some())
+        };
+        if is_root && reachable.insert(name.clone()) {
           queue.push(f.clone());
         }
       }
@@ -9882,11 +9905,14 @@ impl Program {
           continue;
         }
       }
-      implementation.read().unwrap().compile_to_bytecode(
-        &f_name,
-        &mut state,
-        &[],
-      );
+      {
+        let implementation = implementation.read().unwrap();
+        implementation.compile_to_bytecode(&f_name, &mut state, &[]);
+        if cpu_mode && implementation.external.is_some() {
+          state
+            .record_export(&implementation, state.finished_functions.len() - 1);
+        }
+      }
       while !state.pending_ref_arg_function_usages.is_empty()
         || !state.pending_frame_fn_usages.is_empty()
       {
@@ -10021,6 +10047,13 @@ impl Program {
       } else {
         None
       };
+    if cpu_mode {
+      assert_eq!(
+        state.exports.len(),
+        self.external_functions().len(),
+        "an `@external` function wasn't compiled"
+      );
+    }
     let deferred_copy_backs = state.compile_deferred_copy_backs(&self.names);
     state.finalize(init_function_index, deferred_copy_backs)
   }

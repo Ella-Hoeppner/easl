@@ -1,0 +1,15 @@
+;* `@external` functions are named as the main file writes them, imported
+   ones included. The program's own code calls them too. *;
+
+(import shapes "modules/shapes.easl")
+
+(import "modules/util.easl")
+
+@external
+(defn double [x: f32]: f32
+  (* x 2.))
+
+@cpu
+(defn main []
+  (print (double (shapes/area 1.)))
+  (print (triple 2u)))

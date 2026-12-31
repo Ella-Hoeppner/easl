@@ -40,6 +40,7 @@ use crate::vm::bytecode::{
   HostBindingStorage, HostDispatch, HostOp, Instruction, Op, SharedVarInfo,
   WindowQueryKind,
 };
+use crate::vm::exports::Export;
 
 // =============================================================================
 // Bytecode compilation
@@ -564,6 +565,8 @@ pub(crate) struct BytecodeCompilationState {
   /// `Code::documents`.
   pub documents: Option<Arc<EaslMultiDocument>>,
   pub(crate) lazy: LazyCopyBacks,
+  /// `Code::exports`.
+  pub(crate) exports: Vec<Export>,
 }
 
 impl BytecodeCompilationState {
@@ -610,6 +613,7 @@ impl BytecodeCompilationState {
       current_source: u32::MAX,
       documents: None,
       lazy: LazyCopyBacks::default(),
+      exports: vec![],
     }
   }
   /// Compiles the instructions `compile` emits as compiled from `position`,
@@ -3343,6 +3347,7 @@ impl BytecodeCompilationState {
         }
         bindings
       },
+      exports: self.exports,
     };
     // The CPU runtime runs the initializers itself, with its host: they can
     // use builtins that run as host ops, like `string`.

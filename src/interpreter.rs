@@ -48,6 +48,7 @@ use crate::compiler::{
   wgsl::SAMPLE_RATE_VAR,
 };
 use crate::external::ExternalVars;
+use crate::external_functions::next_runtime_id;
 use crate::literal::type_source;
 use crate::midi_out::{MidiMessage, MidiOutKind, sysex_message};
 use crate::parse::{EaslMultiDocument, escape_string_literal};
@@ -6418,7 +6419,7 @@ pub struct EvaluationEnvironment<IO: IOManager> {
   shared_globals: Vec<(Arc<str>, Type, u32)>,
   /// The cross-thread coordination table for this run. Handed to the audio
   /// thread at `start-audio`.
-  shared_table: Arc<crate::thread_sync::ThreadSharedTable>,
+  pub(crate) shared_table: Arc<crate::thread_sync::ThreadSharedTable>,
   /// Per-shared-variable "written since my last publish" flags for the
   /// tree-walker's replica (the env `Value`s). The VM runtime's replica
   /// tracks its own flags on the `BytecodeProgram`.
@@ -9515,6 +9516,11 @@ pub struct VmCpuRuntime<IO: IOManager> {
   /// The suspended activity and host-binding index of a readback the run
   /// is waiting on (see `HostSuspendReason::GpuReadback`).
   awaiting_readback: Option<(Activity, u16)>,
+  /// Identifies this runtime to the handles of its `@external` functions
+  /// (see `crate::external_functions`).
+  pub(crate) id: u64,
+  /// The runtime error that stopped the `@external` functions' calls.
+  pub(crate) calls_stopped: Option<EvalError>,
 }
 
 struct VmHostView<'a, IO: IOManager> {
@@ -11527,7 +11533,7 @@ impl<IO: IOManager> VmCpuRuntime<IO> {
 
   /// [`Self::new`] with an [`ExternalVars`] handle whose
   /// table the runtime will share with the embedder.
-  pub(crate) fn new_with_external(
+  pub fn new_with_external(
     program: Program,
     io: IO,
     #[cfg(feature = "window")] audio_source: Option<crate::audio::AudioSource>,
@@ -11643,6 +11649,8 @@ impl<IO: IOManager> VmCpuRuntime<IO> {
       manifest,
       pending_state: None,
       awaiting_readback: None,
+      id: next_runtime_id(),
+      calls_stopped: None,
     })
   }
 

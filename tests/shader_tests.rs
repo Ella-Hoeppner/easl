@@ -2360,3 +2360,63 @@ error_test!(
   unbound_name_in_generic_variant_failure,
   CompileErrorKind::UnboundName("g".into())
 );
+error_test!(
+  external_signature_failure,
+  CompileErrorKind::GenericExternalFunction,
+  CompileErrorKind::ExternalFunctionTakesReference,
+  CompileErrorKind::UnencodableExternalFunctionType("(Fn [f32]: f32)".into()),
+  CompileErrorKind::UnencodableExternalFunctionType("(Texture2D f32)".into()),
+  CompileErrorKind::OverloadedExternalFunction("describe".into()),
+);
+error_test!(
+  external_entry_failure,
+  CompileErrorKind::ExternalFunctionIsEntryPoint
+);
+error_test!(
+  external_dispatched_failure,
+  CompileErrorKind::ExternalFunctionIsEntryPoint
+);
+error_test!(
+  external_calls_failure,
+  CompileErrorKind::ExternalFunctionPrints,
+  CompileErrorKind::ExternalFunctionReadsInput(
+    "midi-cc".into(),
+    "MIDI input".into()
+  ),
+  CompileErrorKind::ExternalFunctionReadsInput(
+    "window-time".into(),
+    "window or input state".into()
+  ),
+  CompileErrorKind::ExternalFunctionReadsInput(
+    "sample-rate".into(),
+    "the sample rate".into()
+  ),
+  CompileErrorKind::ExternalFunctionNeedsRunningProgram("spawn-window".into()),
+  CompileErrorKind::ExternalFunctionNeedsRunningProgram(
+    "send-midi-note-on".into()
+  ),
+  CompileErrorKind::ExternalFunctionNeedsRunningProgram("start-audio".into()),
+);
+error_test!(
+  external_audio_info_failure,
+  CompileErrorKind::AudioInfoOutsideAudio("audio-time".into()),
+);
+error_test!(
+  external_gpu_globals_failure,
+  CompileErrorKind::ExternalFunctionUsesGpuGlobal(
+    "time".into(),
+    "a shader uses".into()
+  ),
+  CompileErrorKind::ExternalFunctionUsesGpuGlobal(
+    "shared-with-shader".into(),
+    "a shader uses".into()
+  ),
+  CompileErrorKind::ExternalFunctionUsesGpuGlobal(
+    "for-a-host".into(),
+    "is declared as a GPU binding".into()
+  ),
+  CompileErrorKind::ExternalFunctionUsesGpuGlobal(
+    "scale".into(),
+    "a host can override".into()
+  ),
+);

@@ -1,0 +1,7 @@
+;* An `@external` function a dispatch makes an entry point is rejected too. *;
+
+@external (defn dispatched [])
+
+@cpu
+(defn main []
+  (dispatch-compute-shader dispatched (vec3u 1u)))

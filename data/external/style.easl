@@ -1,0 +1,95 @@
+;* A style program like cast's: shaders and the host share its shape
+   functions. It has no `@cpu` entry. *;
+
+@uniform
+(var time: f32)
+
+(enum Shape
+  (Circle f32)
+  (Box vec2f)
+  Nothing)
+
+(struct Hit
+  inside: bool
+  dist: f32
+  shape: Shape)
+
+(struct Marker)
+
+; Plain state no shader touches, which calls change.
+(var calls: u32)
+
+@local
+(var last-point: vec2f)
+
+(defn word-float [word: u32]: f32
+  (bitcast word))
+
+(defn shape-of [render-data: vec4u]: Shape
+  (match render-data.x
+    0u (Shape/Circle (word-float render-data.y))
+    1u (Shape/Box (vec2f (word-float render-data.y)
+                         (word-float render-data.z)))
+    _ Shape/Nothing))
+
+(defn signed-distance [shape: Shape
+                       p: vec2f]: f32
+  (match shape
+    (Shape/Circle radius) (- (length p) radius)
+    (Shape/Box half-size) (let [d (- (abs p) half-size)]
+                            (+ (length (max d (vec2f 0.)))
+                               (min (max d.x d.y) 0.)))
+    Shape/Nothing 1000.))
+
+@external
+(defn inside-form [render-data: vec4u
+                   p: vec2f]: bool
+  (+= calls 1u)
+  (= last-point p)
+  (< (signed-distance (shape-of render-data) p)
+     0.))
+
+@external
+(defn hit [render-data: vec4u
+           p: vec2f
+           _: Marker]: Hit
+  (let [shape (shape-of render-data)
+        dist (signed-distance shape p)]
+    (Hit (< dist 0.) dist shape)))
+
+@external
+(defn label-text-circle [render-data: vec4u]: vec3f
+  (match (shape-of render-data)
+    (Shape/Circle radius) (vec3f 0. 0. radius)
+    (Shape/Box half-size) (vec3f 0.
+                                 0.
+                                 (min half-size.x half-size.y))
+    Shape/Nothing (vec3f 0.)))
+
+@external
+(defn call-count []: u32
+  calls)
+
+@external
+(defn last-point-seen []: vec2f
+  last-point)
+
+@external
+(defn reset []
+  (= calls 0u))
+
+@vertex
+(defn fullscreen [@{builtin vertex-index} i: u32]: @{builtin position} vec4f
+  (match i
+    0u (vec4f -1. -1. 0. 1.)
+    1u (vec4f 3. -1. 0. 1.)
+    _ (vec4f -1. 3. 0. 1.)))
+
+@fragment
+(defn shade [@{builtin position}
+             frag-position: vec4f]: @{location 0} vec4f
+  (let [p (- frag-position.xy (vec2f 100.))]
+    (if (< (signed-distance (Shape/Circle (+ 50. time)) p)
+           0.)
+      (vec4f 1.)
+      (vec4f 0. 0. 0. 1.))))

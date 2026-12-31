@@ -355,6 +355,7 @@ pub(crate) fn generated_function(
     entry_point: None,
     dispatched: false,
     directly_user_written: false,
+    external: None,
     vertex_inputs: vec![],
     flattened_vertex_params: vec![],
     expression: ExpBuilder::at(source).unit(),

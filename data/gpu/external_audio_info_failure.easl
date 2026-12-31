@@ -1,0 +1,6 @@
+;* The host calls an `@external` function on the CPU, so audio-only
+   builtins are rejected in it as in any CPU code. *;
+
+@external
+(defn audio-clock []: f32
+  (audio-time))

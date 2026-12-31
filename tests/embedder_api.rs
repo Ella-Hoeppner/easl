@@ -124,5 +124,70 @@ mod pistomp {
   }
 }
 
+/// cast (`~/repos/cast`), for easl-studio's style: calls the style
+/// program's `@external` functions (hit-testing, text placement) on a
+/// windowless runtime, with wire-encoded words.
+mod cast {
+  use super::*;
+  use easl::external_functions::{
+    ExternalCallError, ExternalFunctionHandle, ExternalFunctionSignature,
+    WindowlessIO,
+  };
+  use easl::interpreter::VmCpuRuntime;
+  use easl::precompiled::PrecompiledProgram;
+
+  fn calling(program: Program) -> Result<(), ExternalCallError> {
+    let mut runtime = VmCpuRuntime::new(program, WindowlessIO, None).unwrap();
+    let names: Vec<&str> = runtime.external_function_names().collect();
+    let inside: ExternalFunctionHandle =
+      runtime.external_function("inside-form")?;
+    let signature: ExternalFunctionSignature =
+      runtime.external_signature(inside)?;
+    let _: (Vec<String>, String) = (signature.args, signature.return_type);
+    runtime.expect_external_signature(inside, &["vec4u", "vec2f"], "bool")?;
+    let mut result = [0u32; 1];
+    runtime.call(inside, &[0; 6], &mut result)?;
+    let mut words = vec![];
+    runtime.call_into(inside, &[0; 6], &mut words)?;
+    Ok(())
+  }
+
+  fn with_shared_vars(program: Program) {
+    let vars = ExternalVars::new(&program);
+    let _ =
+      VmCpuRuntime::new_with_external(program, WindowlessIO, None, Some(vars));
+  }
+
+  fn precompiled(precompiled: PrecompiledProgram) {
+    let _ = VmCpuRuntime::from_precompiled(precompiled, WindowlessIO, None);
+  }
+
+  fn errors(error: ExternalCallError) {
+    match error {
+      ExternalCallError::NoSuchFunction(name) => {}
+      ExternalCallError::ForeignHandle => {}
+      ExternalCallError::SignatureMismatch {
+        function,
+        expected,
+        actual,
+      } => {}
+      ExternalCallError::MalformedArgument { function, argument } => {}
+      ExternalCallError::ArgumentWords {
+        function,
+        expected,
+        given,
+      } => {}
+      ExternalCallError::ResultWords {
+        function,
+        expected,
+        given,
+      } => {}
+      ExternalCallError::ResultNotFlat { function } => {}
+      ExternalCallError::Runtime(error) => {}
+      ExternalCallError::Stopped(error) => {}
+    }
+  }
+}
+
 #[test]
 fn embedder_api_is_public() {}

@@ -7,6 +7,7 @@ use take_mut::take;
 use crate::compiler::entry::BuiltinIOAttribute;
 use crate::compiler::exp_builder::{ExpBuilder, let_around};
 use crate::compiler::expression::compile_typed_name;
+use crate::compiler::external_functions::ExternalFunction;
 use crate::compiler::host_encoding::IoStruct;
 use crate::compiler::types::{
   AbstractArraySize, ArraySizeConstants, BufferLayout, ConcreteArraySize,
@@ -86,6 +87,11 @@ pub struct TopLevelFunction {
   /// compiled to WGSL for another host's pipelines.
   pub dispatched: bool,
   pub directly_user_written: bool,
+  /// Marked `@external`: the embedding host calls it. Rename families
+  /// (overload separation, reference monomorphization) keep it, so it
+  /// identifies the function through every pass; a derived function
+  /// doesn't.
+  pub(crate) external: Option<ExternalFunction>,
   /// A vertex entry's data parameters' layouts, in order, once
   /// `Program::resolve_vertex_inputs` has run.
   pub(crate) vertex_inputs: Vec<VertexInputLayout>,
@@ -219,6 +225,7 @@ impl TopLevelFunction {
   pub(crate) fn derived_from(&self) -> Self {
     let mut derived = self.clone();
     derived.directly_user_written = false;
+    derived.external = None;
     derived
   }
   /// Removes every unitlike argument from this function's own arg lists —
@@ -790,6 +797,9 @@ impl AbstractFunctionSignature {
                       entry_point: parsed_annotation.entry,
                       dispatched: false,
                       directly_user_written: true,
+                      external: parsed_annotation
+                        .external
+                        .then(|| ExternalFunction::declared(fn_name.clone())),
                       vertex_inputs: vec![],
                       flattened_vertex_params: vec![],
                       expression,

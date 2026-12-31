@@ -1,0 +1,26 @@
+;* What an `@external` function can't call, directly or through a callee:
+   builtins needing a running program, `print`, and reads of state only a
+   running program refreshes. *;
+
+(defn helper []: f32
+  (print "hi")
+  (midi-cc 1u))
+
+@external
+(defn reads-state []: f32
+  (+ (helper)
+     (window-time)
+     (sample-rate)))
+
+@external
+(defn opens-window []
+  (spawn-window (fn [])))
+
+@external
+(defn sends-midi []
+  (send-midi-note-on 60u 1.))
+
+@external
+(defn plays []
+  (start-audio (fn []: f32
+                 0.)))

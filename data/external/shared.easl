@@ -1,0 +1,13 @@
+;* An `@external` function using an `@external` var, which the host also
+   reads and writes through an `ExternalVars` handle. *;
+
+@external
+(var gain: f32)
+
+@external
+(defn scaled [x: f32]: f32
+  (* x gain))
+
+@external
+(defn set-gain [g: f32]
+  (= gain g))

@@ -43,11 +43,7 @@ pub fn publish_shared(
   if live_others == 0 {
     return;
   }
-  for (index, info) in shared_vars.iter().enumerate() {
-    // Atomics live in their shared words, never in snapshots.
-    if info.audience & live_others == 0 || info.atomic {
-      continue;
-    }
+  for index in 0..shared_vars.len() {
     // A forced publish is bootstrap gap-filling for a newly-joined
     // participant: it applies only to vars this participant's own code can
     // touch (its replica of anything else is never authoritative) and only
@@ -55,30 +51,64 @@ pub fn publish_shared(
     // existing snapshot anyway, and overwriting one would clobber state
     // published by others (an embedder's pre-run slider seed, say — pinned
     // by the `external_seed_survives_start_audio` golden).
+    let info = &shared_vars[index];
     let forced = info.audience & force_mask != 0
       && info.audience & self_bit != 0
       && !table.slots[index].has_published();
-    if !(forced || shared.dirty[index]) {
-      continue;
-    }
-    let mut buffer = shared.scratch[index].take().unwrap_or_else(Vec::new);
-    buffer.clear();
-    encode_storage(
-      &info.storage,
-      &info.layout,
+    publish_one(
+      index,
+      forced,
       stack,
       dyn_memory,
       heap,
-      &mut buffer,
+      shared,
+      shared_vars,
+      table,
+      live_others,
+      &mut on_publish,
     );
-    let (version, returned) = table.slots[index].publish(buffer);
-    // adopting our own publication would be a wasted copy — we already
-    // hold exactly this state
-    shared.adopted[index] = version;
-    shared.dirty[index] = false;
-    shared.scratch[index] = returned;
-    on_publish(index as u16);
   }
+}
+
+/// Publishes shared variable `index` when it's dirty (or `forced`) and
+/// another live participant (`live_others`) is in its audience.
+fn publish_one(
+  index: usize,
+  forced: bool,
+  stack: &[u32],
+  dyn_memory: &[DynMemory],
+  heap: &[Option<Arc<HeapCell>>],
+  shared: &mut SharedStateParts<'_>,
+  shared_vars: &[SharedVarInfo],
+  table: &ThreadSharedTable,
+  live_others: u32,
+  on_publish: &mut impl FnMut(u16),
+) {
+  let info = &shared_vars[index];
+  // Atomics live in their shared words, never in snapshots.
+  if info.audience & live_others == 0 || info.atomic {
+    return;
+  }
+  if !(forced || shared.dirty[index]) {
+    return;
+  }
+  let mut buffer = shared.scratch[index].take().unwrap_or_else(Vec::new);
+  buffer.clear();
+  encode_storage(
+    &info.storage,
+    &info.layout,
+    stack,
+    dyn_memory,
+    heap,
+    &mut buffer,
+  );
+  let (version, returned) = table.slots[index].publish(buffer);
+  // adopting our own publication would be a wasted copy — we already
+  // hold exactly this state
+  shared.adopted[index] = version;
+  shared.dirty[index] = false;
+  shared.scratch[index] = returned;
+  on_publish(index as u16);
 }
 
 /// Adopts any shared variable whose published version is newer than this
@@ -102,27 +132,55 @@ pub fn adopt_shared(
     // No other participant exists, so nothing can have been published.
     return;
   }
-  for (index, info) in shared_vars.iter().enumerate() {
-    if info.audience & self_bit == 0 || info.atomic {
-      continue;
-    }
-    let Some(snapshot) =
-      table.slots[index].adopt_if_newer(shared.adopted[index])
-    else {
-      continue;
-    };
-    decode_storage(
-      &info.storage,
-      &info.layout,
-      &snapshot.words,
+  for index in 0..shared_vars.len() {
+    adopt_one(
+      index,
       stack,
       dyn_memory,
       heap,
       heap_free,
+      shared,
+      shared_vars,
+      table,
+      self_bit,
+      &mut on_adopt,
     );
-    shared.adopted[index] = snapshot.version;
-    on_adopt(index as u16);
   }
+}
+
+/// Adopts shared variable `index` when it's in this participant's audience
+/// and a newer version than this replica's is published.
+fn adopt_one(
+  index: usize,
+  stack: &mut [u32],
+  dyn_memory: &mut [DynMemory],
+  heap: &mut Vec<Option<Arc<HeapCell>>>,
+  heap_free: &mut Vec<u32>,
+  shared: &mut SharedStateParts<'_>,
+  shared_vars: &[SharedVarInfo],
+  table: &ThreadSharedTable,
+  self_bit: u32,
+  on_adopt: &mut impl FnMut(u16),
+) {
+  let info = &shared_vars[index];
+  if info.audience & self_bit == 0 || info.atomic {
+    return;
+  }
+  let Some(snapshot) = table.slots[index].adopt_if_newer(shared.adopted[index])
+  else {
+    return;
+  };
+  decode_storage(
+    &info.storage,
+    &info.layout,
+    &snapshot.words,
+    stack,
+    dyn_memory,
+    heap,
+    heap_free,
+  );
+  shared.adopted[index] = snapshot.version;
+  on_adopt(index as u16);
 }
 
 /// Appends the value stored at `storage` to `out`, in the wire format
@@ -273,6 +331,96 @@ impl BytecodeProgram {
       force_mask,
       on_publish,
     );
+  }
+  /// Adopts the shared variables a call of export `export` uses
+  /// (`Export::adopts`), as `adopt_shared` would: nothing for an export
+  /// using none, and one atomic load when no other participant is live.
+  pub(crate) fn adopt_export_shared(
+    &mut self,
+    export: usize,
+    table: &ThreadSharedTable,
+    self_bit: u32,
+  ) {
+    if self.code.exports[export].adopts.is_empty()
+      || table.live_others(self_bit) == 0
+    {
+      return;
+    }
+    let Self {
+      code,
+      stack,
+      dyn_memory,
+      heap,
+      heap_free,
+      shared_dirty,
+      shared_adopted,
+      shared_scratch,
+      ..
+    } = self;
+    let mut shared = SharedStateParts {
+      dirty: shared_dirty,
+      adopted: shared_adopted,
+      scratch: shared_scratch,
+    };
+    for &index in code.exports[export].adopts.iter() {
+      adopt_one(
+        index.into(),
+        stack,
+        dyn_memory,
+        heap,
+        heap_free,
+        &mut shared,
+        &code.shared_vars,
+        table,
+        self_bit,
+        &mut |_| {},
+      );
+    }
+  }
+  /// Publishes the shared variables a call of export `export` wrote
+  /// (`Export::publishes`), as `publish_shared` would.
+  pub(crate) fn publish_export_shared(
+    &mut self,
+    export: usize,
+    table: &ThreadSharedTable,
+    self_bit: u32,
+  ) {
+    if self.code.exports[export].publishes.is_empty() {
+      return;
+    }
+    let live_others = table.live_others(self_bit);
+    if live_others == 0 {
+      return;
+    }
+    let Self {
+      code,
+      stack,
+      dyn_memory,
+      heap,
+      shared_dirty,
+      shared_adopted,
+      shared_scratch,
+      ..
+    } = self;
+    let mut shared = SharedStateParts {
+      dirty: shared_dirty,
+      adopted: shared_adopted,
+      scratch: shared_scratch,
+    };
+    for &index in code.exports[export].publishes.iter() {
+      publish_one(
+        index.into(),
+        false,
+        stack,
+        dyn_memory,
+        heap,
+        &mut shared,
+        &code.shared_vars,
+        table,
+        live_others,
+        &mut |_| {},
+      );
+    }
   }
   /// `adopt_shared` over this program's replica.
   pub fn adopt_shared(
@@ -487,7 +635,7 @@ fn serialize_dyn_memory(
   }
 }
 
-fn serialize_flat_value(
+pub(crate) fn serialize_flat_value(
   layout: &ValueLayout,
   words: &[u32],
   heap: &[Option<Arc<HeapCell>>],

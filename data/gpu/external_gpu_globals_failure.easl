@@ -1,0 +1,40 @@
+;* An `@external` function can't use a global a shader uses, one declared
+   as a binding, or an `override`, directly or through a callee; a `@local`
+   var, a plain var no shader uses, and a `def` (one a shader uses too) are
+   fine. *;
+
+@uniform
+(var time: f32)
+
+(var shared-with-shader: f32)
+
+@[storage-write 0 5]
+(var for-a-host: f32)
+
+(override scale: f32
+          2.)
+
+@local
+(var private-state: f32)
+
+(def offset: f32
+  0.5)
+
+(var plain: f32)
+
+(defn read-time []: f32
+  time)
+
+@external
+(defn uses-globals []: f32
+  (= plain 1.)
+  (= private-state 2.)
+  (+ (read-time)
+     shared-with-shader
+     for-a-host
+     scale
+     offset))
+
+@compute
+(defn shader []
+  (= shared-with-shader (+ time offset)))

@@ -9,6 +9,7 @@ pub(crate) mod enums;
 pub mod error;
 pub(crate) mod exp_builder;
 pub(crate) mod expression;
+pub(crate) mod external_functions;
 pub(crate) mod function_values;
 pub mod functions;
 pub(crate) mod graph;

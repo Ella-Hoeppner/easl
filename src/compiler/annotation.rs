@@ -316,15 +316,15 @@ impl Annotation {
   pub(crate) fn validate_as_function_annotation(
     &self,
   ) -> CompileResult<FunctionAnnotation> {
-    let mut parsed_annotation = FunctionAnnotation {
-      associative: false,
-      entry: None,
-    };
+    let mut parsed_annotation = FunctionAnnotation::default();
     let mut workgroup_size: Option<u32> = None;
     for (name, name_source, value) in self.properties().into_iter() {
       match (&*name, value) {
         ("associative", None) => {
           parsed_annotation.associative = true;
+        }
+        ("external", None) => {
+          parsed_annotation.external = true;
         }
         ("workgroup-size", Some((size_str, size_source))) => {
           if let Ok(size) = size_str.parse::<u32>() {
@@ -364,6 +364,12 @@ impl Annotation {
         }
       }
     }
+    if parsed_annotation.external && parsed_annotation.entry.is_some() {
+      return Err(CompileError::new(
+        ExternalFunctionIsEntryPoint,
+        self.source_trace.clone(),
+      ));
+    }
     if let Some(entry) = parsed_annotation.entry {
       match entry {
         EntryPoint::Compute(_) => {
@@ -384,17 +390,13 @@ impl Annotation {
   }
 }
 
+#[derive(Default)]
 pub(crate) struct FunctionAnnotation {
   pub(crate) associative: bool,
   pub(crate) entry: Option<EntryPoint>,
-}
-impl Default for FunctionAnnotation {
-  fn default() -> Self {
-    Self {
-      associative: false,
-      entry: None,
-    }
-  }
+  /// `@external`: the embedding host calls it (see
+  /// `compiler::external_functions`).
+  pub(crate) external: bool,
 }
 
 pub(crate) fn extract_annotation(
