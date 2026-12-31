@@ -1,6 +1,6 @@
 ; Which vars a reload carries over: every user `var`, of any address space,
 ; in a `mod` too, but those holding function values (whose representation
-; is specific to a compile) and textures (not yet); never a `def`.
+; is specific to a compile); never a `def`.
 (var counter: u32)
 
 (var samples: [f32])

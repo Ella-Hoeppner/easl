@@ -1,0 +1,13 @@
+; After the edit: the length is the CPU's, read without a readback; the
+; elements are read back.
+(var cells: [u32])
+
+(defn advance []
+  (+= (cells 0u) 1u))
+
+@cpu
+(defn main []
+  (spawn-window (fn []
+                  (print (array-length cells))
+                  (print cells)
+                  (dispatch-compute-shader advance (vec3u 1u)))))

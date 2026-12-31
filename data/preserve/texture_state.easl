@@ -1,0 +1,22 @@
+; Before an edit: renders red into `picture` every frame.
+(var picture: (Texture2D f32))
+
+(defn fullscreen-triangle []: vec4f
+  (vec4f (match (vertex-index)
+           0 (vec2f -1.)
+           1 (vec2f -1. 3.)
+           _ (vec2f 3. -1.))
+         0.
+         1.))
+
+@cpu
+(defn main []
+  (= picture
+     (blank-texture (vec2u 2u)))
+  (spawn-window (fn []
+                  (set-render-target picture)
+                  (dispatch-render-shaders
+                    fullscreen-triangle
+                    (fn [] (vec4f 1. 0. 0. 1.))
+                    3)
+                  (reset-render-target))))

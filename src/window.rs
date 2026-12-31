@@ -1111,6 +1111,21 @@ impl GpuCore {
     binding_infos: &[GpuBindingInfo],
     gpu_entries: &[GpuEntryInfo],
   ) {
+    self.update_for_reload_carrying(wgsl, binding_infos, gpu_entries, &[]);
+  }
+
+  /// [`Self::update_for_reload`], with the buffers of the vars a reload
+  /// carries over on the GPU (`crate::preserve`) moved from their old
+  /// bindings to their new ones (`carried`: old binding, new binding), whole
+  /// and whatever their size, so each keeps its data with its var however
+  /// the binding numbers shifted.
+  pub(crate) fn update_for_reload_carrying(
+    &mut self,
+    wgsl: &str,
+    binding_infos: &[GpuBindingInfo],
+    gpu_entries: &[GpuEntryInfo],
+    carried: &[((u8, u8), (u8, u8))],
+  ) {
     self.gpu_entries = gpu_entries.to_vec();
     // 1. New shader module.
     self.shader =
@@ -1142,6 +1157,16 @@ impl GpuCore {
     // For Texture2D slots, keep existing textures/views (no buffer).
     let mut new_buffers: HashMap<(u8, u8), wgpu::Buffer> = HashMap::new();
     let mut new_sizes: HashMap<(u8, u8), u64> = HashMap::new();
+    for (old_key, new_key) in carried {
+      if let Some(buffer) = self.binding_buffers.remove(old_key) {
+        let size = self
+          .binding_buffer_sizes
+          .remove(old_key)
+          .unwrap_or(buffer.size());
+        new_buffers.insert(*new_key, buffer);
+        new_sizes.insert(*new_key, size);
+      }
+    }
     for info in binding_infos {
       let (group, binding, kind, size) =
         (info.group, info.binding, info.kind, info.byte_size);
@@ -1168,6 +1193,9 @@ impl GpuCore {
       // WGSL derives `arrayLength` from the buffer's byte size, so
       // over-allocating a runtime-sized storage binding fabricates
       // phantom elements (uploads arrive pre-padded per binding kind).
+      if new_buffers.contains_key(&key) {
+        continue;
+      }
       let alloc_size = size.max(4);
       let old_size = self.binding_buffer_sizes.get(&key).copied().unwrap_or(0);
       if old_size == alloc_size {

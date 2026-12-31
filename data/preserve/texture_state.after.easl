@@ -1,0 +1,15 @@
+; After the edit, which only reads `picture`, on the GPU: it holds what the
+; first version rendered.
+(var picture: (Texture2D f32))
+
+(var seen: vec4f)
+
+@cpu
+(defn main []
+  (spawn-window (fn []
+                  (dispatch-compute-shader
+                    (fn []
+                      (= seen
+                         (texture-load picture (vec2u 1u) 0u)))
+                    (vec3u 1u))
+                  (print seen))))

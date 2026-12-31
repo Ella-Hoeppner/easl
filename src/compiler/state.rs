@@ -82,9 +82,12 @@ impl StateManifest {
 
 impl Type {
   /// Whether a reload carries a value of this type over: one that can be
-  /// written out (`is_serializable`), or a `Sampler`, whose value is its
-  /// settings. Not textures yet, nor atomics, videos, or function values.
+  /// written out (`is_serializable`), a `Sampler`, whose value is its
+  /// settings, or a texture, whose value stays on the GPU device the reload
+  /// carries over. Not atomics, videos, or function values.
   pub(crate) fn is_carried_over(&self) -> bool {
-    self.is_serializable() || self.is_sampler()
+    self.is_serializable()
+      || self.is_sampler()
+      || matches!(self, Type::Struct(s) if &*s.name == "Texture2D")
   }
 }

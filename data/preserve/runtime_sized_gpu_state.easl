@@ -1,0 +1,11 @@
+; Before an edit: a shader counts frames in the first of `cells`.
+(var cells: [u32])
+
+(defn advance []
+  (+= (cells 0u) 1u))
+
+@cpu
+(defn main []
+  (= cells (zeroed-array 4u))
+  (spawn-window (fn []
+                  (dispatch-compute-shader advance (vec3u 1u)))))

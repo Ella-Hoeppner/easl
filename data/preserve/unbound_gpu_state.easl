@@ -1,0 +1,10 @@
+; Before an edit: a shader counts frames in `steps`.
+(var steps: u32)
+
+(defn advance []
+  (+= steps 1u))
+
+@cpu
+(defn main []
+  (spawn-window (fn []
+                  (dispatch-compute-shader advance (vec3u 1u)))))

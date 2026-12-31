@@ -1,11 +1,14 @@
 ; After the edit, which prints both: they carry on from where the GPU left
-; them.
+; them. `extra`, declared first, takes the binding number `steps` had.
+(var extra: u32)
+
 (var steps: u32)
 
 @local
 (var particles: [2: f32])
 
 (defn advance []
+  (+= extra 1u)
   (+= steps 1u))
 
 (defn push-particles [@var @ref ps: [2: f32]]

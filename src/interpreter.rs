@@ -6919,6 +6919,25 @@ impl<IO: IOManager> EvaluationEnvironment<IO> {
     self.binding_vars.iter().any(|(_, n, _, _)| n == name)
   }
 
+  /// Whether GPU-bound var `name`'s CPU and GPU copies agree, or which is
+  /// newer.
+  pub(crate) fn buffer_state(
+    &self,
+    name: &Arc<str>,
+  ) -> Option<SharedBufferState> {
+    self.buffer_states.get(name).copied()
+  }
+
+  /// Sets GPU-bound var `name`'s sync state, for a reload handing over its
+  /// GPU copy (`crate::preserve`).
+  pub(crate) fn set_buffer_state(
+    &mut self,
+    name: Arc<str>,
+    state: SharedBufferState,
+  ) {
+    self.buffer_states.insert(name, state);
+  }
+
   /// If a dispatched shader entry is a closure with a captured scope, write
   /// the scope struct into the implicit storage binding created by
   /// `Program::extract_dispatched_closure_scopes` (named
